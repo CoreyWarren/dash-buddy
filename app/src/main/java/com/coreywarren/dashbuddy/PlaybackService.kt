@@ -62,9 +62,21 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // A song goes into Recently played once it has played for 10 seconds.
+    private var recordedId = ""
+    private val recordHistory = Runnable {
+        val id = player.currentMediaItem?.mediaId.orEmpty()
+        if (player.isPlaying && id.isNotEmpty() && id != recordedId) { recordedId = id; History.add(id) }
+    }
+    private fun scheduleHistory() {
+        handler.removeCallbacks(recordHistory)
+        if (player.isPlaying && player.currentMediaItem?.mediaId != recordedId) handler.postDelayed(recordHistory, 10_000L)
+    }
+
     override fun onCreate() {
         super.onCreate()
         Stats.init(this)
+        History.init(this)
         player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -85,10 +97,13 @@ class PlaybackService : MediaSessionService() {
                 runCatching { QueueOps.topUp(player) }
                 listenedThisSong = 0L
                 playCounted = false
+                recordedId = ""
+                scheduleHistory()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) Stats.saveIfDirty()
+                scheduleHistory()
             }
 
             // Keep the last playback error, shown in Settings, so it can be traced.

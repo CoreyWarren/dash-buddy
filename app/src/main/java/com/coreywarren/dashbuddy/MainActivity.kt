@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         Hub.load(this)
         LoopStore.init(this)
         Stats.init(this)
+        History.init(this)
         Credits.init(this)
         Library.init(this)
         handleIntent(intent)

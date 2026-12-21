@@ -488,6 +488,7 @@ object Library {
         LoopStore.rekey(old, new)
         Credits.rekey(old, new)
         Stats.rekey(old, new)
+        History.rekey(old, new)
         ArtStore.rekey(ctx, old, new)
     }
 

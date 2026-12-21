@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+
 import kotlinx.coroutines.launch
 
 import androidx.compose.material.icons.filled.QueueMusic
@@ -166,6 +168,24 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
     val n = cc?.mediaItemCount ?: 0
     val cur = cc?.currentMediaItemIndex ?: 0
     var showPlayed by rememberSaveable { mutableStateOf(false) }
+    var historyMenu by remember { mutableStateOf<String?>(null) }
+    val historyRows = remember(History.list, Library.tracks) { History.tracks(Library.tracks) }
+    historyMenu?.let { u -> Library.tracks.firstOrNull { it.uri == u }?.let { t -> SongMenu(t, c, onDismiss = { historyMenu = null }, onFixCredits = null) } }
+    // Pulling down at the top of the list opens Recently played.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pullOpen = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var pulled = 0f
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y > 0f) {
+                    pulled += available.y
+                    if (pulled > with(density) { 56.dp.toPx() } && !showPlayed) { showPlayed = true; pulled = 0f }
+                } else if (available.y < 0f || consumed.y != 0f) pulled = 0f
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity { pulled = 0f; return androidx.compose.ui.unit.Velocity.Zero }
+        }
+    }
     var dragIndex by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var rowPx by remember { mutableFloatStateOf(1f) }
@@ -176,21 +196,29 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
             Body("Nothing in the queue.", 16.sp, Modifier.padding(16.dp))
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(pullOpen).padding(horizontal = 16.dp)) {
             item { Spacer(Modifier.height(10.dp)) }
-            if (cur > 0) {
-                item {
-                    DButton({ showPlayed = !showPlayed }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        bg = Pal.White, fg = Pal.Dim, border = Pal.Line, minHeight = 44.dp) {
-                        Ic(if (showPlayed) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, 22.dp)
-                        Cond("Played · $cur", 17.sp)
-                    }
+            // Recently played: folded away above Now playing. Tap it, or pull down at the top of the list, to open.
+            val history = historyRows
+            item {
+                DButton({ showPlayed = !showPlayed }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    bg = Pal.White, fg = Pal.Dim, border = Pal.Line, minHeight = 44.dp) {
+                    Ic(if (showPlayed) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, 22.dp)
+                    Cond("Recently played · ${history.size}", 17.sp)
                 }
-                if (showPlayed) items((0 until cur).toList(), key = { "p$it-$version" }) { i ->
-                    val m = cc.getMediaItemAt(i).mediaMetadata
-                    StripeRow(Pal.Line, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
-                        onClick = { cc.seekTo(i, 0); cc.play() }, tint = Pal.Card)
-                }
+            }
+            if (showPlayed) items(history.size, key = { "h$it-${history[it].first.at}" }) { i ->
+                val t = history[i].second
+                StripeRow(
+                    Pal.Line, t.title, t.shownArtist,
+                    onClick = {
+                        // Play it now, keeping the rest of the queue after it.
+                        cc.addMediaItem(cur + 1, t.toItem()); cc.seekTo(cur + 1, 0); cc.play()
+                    },
+                    onLongClick = { historyMenu = t.uri },
+                    tint = Pal.Card,
+                    leading = { Thumb(t, 40.dp) },
+                )
             }
             item {
                 SectionLabel("Now playing")
