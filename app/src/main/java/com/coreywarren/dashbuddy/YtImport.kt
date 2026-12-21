@@ -215,8 +215,13 @@ object YtImport {
         }
     }
 
-    /** Searches YouTube Music. [kind]: albums, songs or playlists. */
-    fun search(ctx: Context) {
+    private fun norm(s: String) = s.lowercase().replace(Regex("""[^\p{L}\p{N}]"""), "")
+
+    /**
+     * Searches YouTube Music. [kind]: albums, songs or playlists.
+     * With [autoOpen], an album whose name matches exactly opens straight away; otherwise you pick from the results.
+     */
+    fun search(ctx: Context, autoOpen: String? = null) {
         val q = query.trim()
         if (q.isEmpty()) return
         val section = when (kind) { "songs" -> "songs"; "playlists" -> "community+playlists"; else -> "albums" }
@@ -239,14 +244,39 @@ object YtImport {
                 hitEntries.clear(); hitEntries.putAll(ids)
                 hits.clear(); hits.addAll(found)
                 if (found.isEmpty()) say("Nothing found.")
+                else if (autoOpen != null) {
+                    val want = norm(autoOpen)
+                    val match = found.firstOrNull { !it.isSong && norm(it.title) == want }
+                        ?: found.firstOrNull { !it.isSong && want.isNotEmpty() && (norm(it.title).startsWith(want) || want.startsWith(norm(it.title))) }
+                    if (match != null) openHit(ctx, match) else say("Pick the right album below.")
+                }
             }
         }
     }
 
     /** Starts a search from elsewhere, e.g. "find this album" on a song. */
-    fun searchFor(ctx: Context, q: String, k: String = "albums") {
+    fun searchFor(ctx: Context, q: String, k: String = "albums", autoOpen: String? = null) {
         query = q; kind = k; view = null; open = true
-        search(ctx)
+        search(ctx, autoOpen)
+    }
+
+    /**
+     * Goes to an album: inside Dash Buddy (opens it directly when the name matches),
+     * or in the YouTube Music app or the browser, depending on the setting.
+     */
+    fun goToAlbum(ctx: Context, artist: String, album: String) {
+        val q = listOf(artist, album).filter { it.isNotBlank() }.joinToString(" ")
+        if (Hub.albumTarget == 0) { searchFor(ctx, q, "albums", autoOpen = album); return }
+        val link = Uri.parse("https://music.youtube.com/search?q=" + URLEncoder.encode(q, "UTF-8"))
+        val plain = Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Hub.albumTarget == 2) {
+            // Force a browser even if the YouTube Music app is installed.
+            val b = Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            b.selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+            runCatching { ctx.startActivity(b) }.onFailure { runCatching { ctx.startActivity(plain) } }
+        } else {
+            runCatching { ctx.startActivity(plain) }
+        }
     }
 
     private fun normalize(raw: String): String {

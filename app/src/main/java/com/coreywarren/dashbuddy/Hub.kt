@@ -31,6 +31,9 @@ object Hub {
 
     /** Artwork corners: 0 = square, 1 = slight, 2 = round. Slight keeps details in the corners. */
     var artCorners by mutableIntStateOf(1)
+
+    /** Where "Go to album" opens: 0 = Dash Buddy, 1 = YouTube Music app, 2 = browser. */
+    var albumTarget by mutableIntStateOf(0)
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
 
@@ -87,6 +90,7 @@ object Hub {
         ciEvery = p.getBoolean("ciEvery", false)
         vibrate = p.getBoolean("vibrate", true)
         artCorners = p.getInt("artCorners", 1)
+        albumTarget = p.getInt("albumTarget", 0)
     }
 
     fun save(ctx: Context) {
@@ -94,6 +98,7 @@ object Hub {
             .putInt("ciN", ciN).putInt("bpm", bpm)
             .putBoolean("ciEvery", ciEvery).putBoolean("vibrate", vibrate)
             .putInt("artCorners", artCorners)
+            .putInt("albumTarget", albumTarget)
             .apply()
     }
 }

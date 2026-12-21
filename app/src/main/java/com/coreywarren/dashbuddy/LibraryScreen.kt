@@ -362,6 +362,14 @@ private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit, o
                 onPlay = { Library.play(c, al.tracks, 0); onOpenNow() },
                 onShuffle = { Library.play(c, al.tracks, al.tracks.indices.random(), shuffle = true); onOpenNow() },
             )
+            if (al.title != "Unknown album") {
+                Spacer(Modifier.height(10.dp))
+                val ctx = LocalContext.current
+                DButton(
+                    { YtImport.goToAlbum(ctx, if (al.artist == "Unknown artist") "" else al.artist, al.title) },
+                    Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red, minHeight = 48.dp,
+                ) { Ic(Icons.Filled.SmartDisplay, 22.dp); Cond("Go to this album on YouTube Music", 18.sp) }
+            }
             Spacer(Modifier.height(12.dp))
         }
         itemsIndexed(al.tracks, key = { _, t -> t.uri }) { i, t ->
@@ -558,6 +566,15 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Library.tracks.take(4).forEach { Thumb(it, 64.dp) }
+                    }
+                }
+                Panel(Pal.Red) {
+                    Cond("Go to album opens in", 21.sp, color = Pal.Ink)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Dash Buddy", 1 to "YT Music", 2 to "Browser").forEach { (v, label) ->
+                            Chip(label, Hub.albumTarget == v, Modifier.weight(1f)) { Hub.albumTarget = v; Hub.save(ctx) }
+                        }
                     }
                 }
                 Panel(Pal.Green) {

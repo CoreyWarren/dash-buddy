@@ -392,11 +392,15 @@ fun SongMenu(t: Track, onDismiss: () -> Unit, onFixCredits: (() -> Unit)?) {
             }
             Spacer(Modifier.height(14.dp))
             val artist = if (Library.needsCredits(t)) "" else t.shownArtist
-            if (t.album.isNotBlank() || artist.isNotBlank()) {
-                DButton({
-                    YtImport.searchFor(ctx, listOf(artist, t.album.ifBlank { t.title }).filter { it.isNotBlank() }.joinToString(" "))
-                    onDismiss()
-                }, Modifier.fillMaxWidth()) { Cond("Find this album on YouTube Music", 18.sp) }
+            if (t.album.isNotBlank()) {
+                DButton({ YtImport.goToAlbum(ctx, artist, t.album); onDismiss() }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) {
+                    Cond("Go to album · ${t.album}", 18.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+            } else if (artist.isNotBlank()) {
+                DButton({ YtImport.searchFor(ctx, "$artist ${t.title}"); onDismiss() }, Modifier.fillMaxWidth()) {
+                    Cond("Find its album on YouTube Music", 18.sp)
+                }
                 Spacer(Modifier.height(8.dp))
             }
             if (artist.isNotBlank()) {
