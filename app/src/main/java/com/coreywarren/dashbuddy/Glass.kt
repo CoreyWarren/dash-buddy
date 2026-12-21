@@ -221,22 +221,34 @@ fun GlassScene(
     val o = androidx.compose.runtime.remember { FloatArray(2) }
     val shaderHolder = androidx.compose.runtime.remember { arrayOfNulls<Any>(1) }
     val field = androidx.compose.runtime.remember { NoiseBrush() }
-    val coverPx = with(density) { (coverBlur + extraBlur).toPx() }
-    val fieldPx = with(density) { extraBlur.toPx() }
+    val coverPx = with(density) { coverBlur.toPx() }
+    val frostPx = with(density) { extraBlur.toPx() }
     val refrPx = with(density) { refract.toPx() }
+    // Layers: the cover (blurred by the background blur), the colour pattern blended onto it, the haze
+    // over both; then the whole window is frosted (extra blur) and bent (refraction) as one piece of glass.
     androidx.compose.foundation.layout.Box(
         modifier
             .androidxOnPlaced(o)
             .graphicsLayer {
                 clip = true
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                renderEffect = glassEffect(0f, refrPx, disperse, size.width, size.height, shaderHolder)
+                renderEffect = glassEffect(frostPx, refrPx, disperse, size.width, size.height, shaderHolder)
+            }
+            .drawWithContent {
+                drawContent()
+                if (theme != null && fieldAlpha > 0f) {
+                    val b = field.brush
+                    val cols = fieldColors?.invoke(theme) ?: theme.glassField()
+                    if (b != null && field.update(theme, cols, size.width, SHARED_FIELD_PX, SHARED_SEED, fieldAlpha.coerceIn(0f, 1f), Offset(o[0], o[1])))
+                        drawRect(b, blendMode = fieldBlendMode())
+                }
+                if (haze > 0f) drawRect(if (dark) Color.Black.copy(alpha = haze) else Color.White.copy(alpha = haze))
             }
     ) {
         // The cover, cropped to fill the whole screen, seen from this spot.
         androidx.compose.foundation.layout.Box(
             Modifier.matchParentSize()
-                .graphicsLayer { renderEffect = glassEffect(coverPx, 0f, 0f, size.width, size.height, shaderHolder) }
+                .graphicsLayer { renderEffect = glassEffect(coverPx, 0f, 0f, size.width, size.height, arrayOfNulls(1)) }
                 .drawBehind {
                     val img = art
                     if (img != null && coverAlpha > 0f) {
@@ -251,24 +263,6 @@ fun GlassScene(
                         )
                     }
                 }
-        )
-        // The colour field, lined up with the one behind the page.
-        // The colour pattern, blended with the cover (Settings → Pattern blend).
-        if (theme != null && fieldAlpha > 0f) androidx.compose.foundation.layout.Box(
-            Modifier.matchParentSize()
-                .graphicsLayer {
-                    renderEffect = glassEffect(fieldPx, 0f, 0f, size.width, size.height, shaderHolder)
-                    blendMode = fieldBlendMode()
-                }
-                .drawBehind {
-                    val b = field.brush ?: return@drawBehind
-                    val cols = fieldColors?.invoke(theme) ?: theme.glassField()
-                    if (field.update(theme, cols, size.width, SHARED_FIELD_PX, SHARED_SEED, fieldAlpha.coerceIn(0f, 1f), Offset(o[0], o[1]))) drawRect(b)
-                }
-        )
-        // The haze goes over everything, so it always shows.
-        if (haze > 0f) androidx.compose.foundation.layout.Box(
-            Modifier.matchParentSize().drawBehind { drawRect(if (dark) Color.Black.copy(alpha = haze) else Color.White.copy(alpha = haze)) }
         )
     }
 }
