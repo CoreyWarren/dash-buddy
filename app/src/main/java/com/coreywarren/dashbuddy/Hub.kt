@@ -64,6 +64,8 @@ object Hub {
     var pulseMode by mutableIntStateOf(0)
     /** Colour pattern detail: 0 calm, 1 medium, 2 busy. */
     var themeDetail by mutableIntStateOf(0)
+    /** Now Playing look: 0 flat, 1 glass. */
+    var npStyle by mutableIntStateOf(0)
     fun barColorValue() = when (barColor) { 1 -> Pal.Red; 2 -> Pal.Ink; 3 -> Pal.Green; else -> Pal.Blue }
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
@@ -137,6 +139,7 @@ object Hub {
         themeLoudBoost = p.getInt("themeLoudBoost", 0)
         pulseMode = p.getInt("pulseMode", 0)
         themeDetail = p.getInt("themeDetail", 0)
+        npStyle = p.getInt("npStyle", 0)
     }
 
     fun save(ctx: Context) {
@@ -160,6 +163,7 @@ object Hub {
             .putInt("themeLoudBoost", themeLoudBoost)
             .putInt("pulseMode", pulseMode)
             .putInt("themeDetail", themeDetail)
+            .putInt("npStyle", npStyle)
             .apply()
     }
 }

@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.draw.shadow
+
 import androidx.compose.foundation.basicMarquee
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -66,15 +68,34 @@ fun DButton(
     val pressed = press.collectIsPressedAsState()
     // No outlines: a plain white button becomes light grey so it still stands out from the page.
     val fill = if (bg == Pal.White) Pal.Card else bg
+    val glass = LocalGlass.current
     val themed = when {
+        // Glass: see-through frosted panels; the Play button keeps its colour field (or black glass).
+        glass && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed) else Modifier.background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A3F47), Pal.Ink))
+        )).glassFinish(pressed, strongShine = true)
+        glass && bg == Pal.Card -> Modifier.background(Color.White.copy(alpha = 0.32f))
+            .then(if (theme != null && Hub.themeButtons) Modifier.themeWash(theme, pressed) else Modifier)
+            .glassFinish(pressed)
+        glass -> Modifier.background(fill.copy(alpha = 0.6f)).glassFinish(pressed)
         theme == null -> Modifier.background(fill)
         bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
         bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed)
         else -> Modifier.background(fill)
     }
+    // Glass buttons cast a soft shadow; the Play button glows in the cover's lightest colour.
+    val lift = when {
+        !glass -> Modifier
+        bg == Pal.Ink -> {
+            val glow = theme?.glowColor() ?: Color.White
+            Modifier.shadow(10.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
+        }
+        else -> Modifier.shadow(3.dp, shape, clip = false)
+    }
     Row(
         modifier
             .heightIn(min = minHeight)
+            .then(lift)
             .clip(shape)
             .then(themed)
             .combinedClickable(

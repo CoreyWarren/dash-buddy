@@ -741,6 +741,13 @@ private fun ThemeSettings() {
     val ctx = LocalContext.current
     fun save() = Hub.save(ctx)
     Panel(Pal.Violet) {
+        Cond("Now Playing look", 21.sp, color = Pal.Ink)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Flat", Hub.npStyle == 0, Modifier.weight(1f)) { Hub.npStyle = 0; save() }
+            Chip("Glass", Hub.npStyle == 1, Modifier.weight(1f)) { Hub.npStyle = 1; save() }
+        }
+        Spacer(Modifier.height(12.dp))
         Cond("Now Playing colours", 21.sp, color = Pal.Ink)
         Spacer(Modifier.height(6.dp))
         Chip("Colour Now Playing from the cover art", Hub.coverTheme, Modifier.fillMaxWidth()) { Hub.coverTheme = !Hub.coverTheme; save() }

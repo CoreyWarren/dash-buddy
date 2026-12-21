@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.Brush
+
 import androidx.compose.ui.layout.positionInRoot
 
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -85,6 +87,7 @@ fun PrecisionSeekBar(
     val density = LocalDensity.current
     val view = LocalView.current
     val songTheme = LocalSongTheme.current
+    val glass = LocalGlass.current
     val seekField = remember { NoiseBrush() }
     val seekOrigin = remember { FloatArray(2) }
     val tm = rememberTextMeasurer()
@@ -163,8 +166,16 @@ fun PrecisionSeekBar(
                 }
         ) {
             val r5 = 5.dp.toPx()
-            // track
-            drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
+            // track (in Glass: a recessed see-through tube)
+            if (glass) {
+                val r8 = 8.dp.toPx()
+                drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent), startY = cy - r8, endY = cy),
+                    Offset(padPx, cy - r8), Size(trackW, r8), CornerRadius(r8),
+                )
+                drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
+            } else drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
             // loop range
             if (a != null && rangeEnd != null && duration > 0) {
                 val x1 = padPx + (a.toFloat() / duration).coerceIn(0f, 1f) * trackW
@@ -181,6 +192,13 @@ fun PrecisionSeekBar(
                 else drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
             }
             else drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), played, CornerRadius(r5))
+            // Glass: a shine along the top of the filled part.
+            if (glass && thumbX > padPx) {
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.05f)), startY = cy - r5, endY = cy),
+                    Offset(padPx, cy - r5), Size(thumbX - padPx, r5), CornerRadius(r5),
+                )
+            }
             // A and B markers
             fun marker(ms: Long, color: Color, label: String) {
                 if (duration <= 0) return
@@ -196,9 +214,19 @@ fun PrecisionSeekBar(
             if (b != null) marker(b, Pal.Blue, "B")
             // the big needle
             val sc = if (dragging) 1.25f else 1f
-            drawCircle(Pal.Ink, 23.dp.toPx() * sc, Offset(thumbX, cy))
-            drawCircle(Pal.White, 22.dp.toPx() * sc, Offset(thumbX, cy))
-            drawCircle(Pal.Ink, 18.dp.toPx() * sc, Offset(thumbX, cy))
+            if (glass) {
+                // A glossy bead.
+                val rr = 20.dp.toPx() * sc
+                val c = Offset(thumbX, cy)
+                drawCircle(Color.Black.copy(alpha = 0.25f), rr + 2.dp.toPx(), c + Offset(0f, 2.dp.toPx()))
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF5A626D), Pal.Ink), center = c + Offset(-rr * 0.3f, -rr * 0.35f), radius = rr * 1.4f), rr, c)
+                drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.8f), Color.White.copy(alpha = 0f)), startY = c.y - rr, endY = c.y), rr * 0.78f, c + Offset(0f, -rr * 0.32f))
+                drawCircle(Color.White.copy(alpha = 0.9f), rr, c, style = Stroke(1.5.dp.toPx()))
+            } else {
+                drawCircle(Pal.Ink, 23.dp.toPx() * sc, Offset(thumbX, cy))
+                drawCircle(Pal.White, 22.dp.toPx() * sc, Offset(thumbX, cy))
+                drawCircle(Pal.Ink, 18.dp.toPx() * sc, Offset(thumbX, cy))
+            }
         }
 
         // Speed and time label above the needle while dragging. It may overlap the title.

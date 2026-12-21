@@ -105,7 +105,7 @@ import kotlin.math.max
 fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val colors = if (Hub.coverTheme && s.mediaId.isNotBlank()) ThemeStore.get(s.mediaId) else null
     val theme = rememberSongTheme(colors)
-    androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme, LocalGlass provides (Hub.npStyle == 1)) {
         NowPlayingContent(c, s, onBack)
     }
 }
@@ -530,11 +530,22 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         launch { portraitScroll.animateScrollTo(0) }
         landScroll.animateScrollTo(0)
     }
-    Column(
+    Box(
         Modifier.fillMaxSize().pullDownToClose(
             pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,
         ).background(Pal.White)
     ) {
+        // Glass style: a soft, heavily blurred copy of the cover behind everything, for the glass to show.
+        if (Hub.npStyle == 1 && art != null) {
+            Image(
+                art, null,
+                Modifier.matchParentSize().blur(60.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
+                contentScale = ContentScale.Crop,
+                alpha = 0.85f,
+            )
+            Box(Modifier.matchParentSize().background(Color.White.copy(alpha = 0.28f)))
+        }
+        Column(Modifier.fillMaxSize()) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 Artwork(
@@ -573,6 +584,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                 QueueSheet(c, s, open = showQueue, onOpenChange = { showQueue = it })
             }
         }
+    }
     }
 }
 
