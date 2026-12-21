@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
@@ -86,7 +87,7 @@ class MainActivity : ComponentActivity() {
     /** A link shared from YouTube or YouTube Music opens the import screen. */
     private fun handleIntent(i: Intent?) {
         if (i == null) return
-        if (i.action == Intent.ACTION_SEND) YtImport.openWith(i.getStringExtra(Intent.EXTRA_TEXT))
+        if (i.action == Intent.ACTION_SEND) YtImport.openWith(this, i.getStringExtra(Intent.EXTRA_TEXT))
         else if (i.getBooleanExtra("openImport", false)) YtImport.open = true
     }
 
@@ -169,7 +170,7 @@ fun rememberPState(c: MediaController?): PState {
     return s
 }
 
-enum class Tab { Library, Now, Inbox }
+enum class Tab { Library, Now, Get, Inbox }
 
 @Composable
 fun App(c: MediaController?) {
@@ -181,12 +182,11 @@ fun App(c: MediaController?) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
             val holder = rememberSaveableStateHolder()
-            if (YtImport.open) {
-                ImportScreen(onClose = { YtImport.open = false; tab = Tab.Library })
-            } else holder.SaveableStateProvider(tab.name) {
+            holder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
                     Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
+                    Tab.Get -> GetMusicScreen()
                     Tab.Inbox -> InboxScreen()
                 }
             }
@@ -194,7 +194,11 @@ fun App(c: MediaController?) {
         if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { tab = Tab.Now }
         if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
     }
-    BackHandler(enabled = tab != Tab.Library) { tab = Tab.Library }
+    BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) { tab = Tab.Library }
+    // Shares, "find this album" and the download notification switch to Get music.
+    LaunchedEffect(YtImport.open) {
+        if (YtImport.open) { tab = Tab.Get; YtImport.open = false }
+    }
 }
 
 @Composable
@@ -230,6 +234,12 @@ fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
     ) {
         NavItem(Icons.Filled.LibraryMusic, "Library", tab == Tab.Library, Modifier.weight(1f)) { onSelect(Tab.Library) }
         NavItem(Icons.Filled.PlayArrow, "Now playing", tab == Tab.Now, Modifier.weight(1f)) { onSelect(Tab.Now) }
+        val dl = YtImport.downloading
+        NavItem(
+            Icons.Filled.Download,
+            if (dl) "${YtImport.finished}/${YtImport.state.size}" else "Get music",
+            tab == Tab.Get, Modifier.weight(1f),
+        ) { onSelect(Tab.Get) }
         NavItem(Icons.Filled.Inbox, "Inbox", tab == Tab.Inbox, Modifier.weight(1f)) { onSelect(Tab.Inbox) }
     }
 }

@@ -30,6 +30,7 @@ Ideas we've agreed are worth building, roughly in order.
 - 0.1.4 Back from Now Playing returns to the same album and scroll position
 - 0.1.5 Songs first, sorting and play counts, credits editor with drag and drop, noticed names
 - 0.1.6 Cover thumbnails in lists, artwork-corner setting, Settings screen
+- 0.1.12 Get music tab: YouTube Music search (albums, songs, playlists), album pages, a download queue (2 at a time) that keeps running while you browse, long-press a song to find its album
 - 0.1.10 Import screen checks Network permission and links to it
 - 0.1.9 QuickJS bundled for yt-dlp
 - 0.1.8 YouTube / YouTube Music import (share or paste a link)

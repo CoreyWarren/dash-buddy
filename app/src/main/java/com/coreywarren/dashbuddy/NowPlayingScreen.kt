@@ -173,7 +173,18 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
 
     val controls: @Composable () -> Unit = {
         Spacer(Modifier.height(10.dp))
-        Cond(s.title.ifBlank { "Untitled" }, 28.sp, color = Pal.Ink)
+        // Hold the title for the song menu (find the album on YouTube Music, and so on).
+        var showMenu by remember { mutableStateOf(false) }
+        Cond(
+            s.title.ifBlank { "Untitled" }, 28.sp,
+            Modifier.pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
+            color = Pal.Ink,
+        )
+        if (showMenu) {
+            Library.tracks.firstOrNull { it.uri == s.mediaId }?.let { t ->
+                SongMenu(t, onDismiss = { showMenu = false }, onFixCredits = null)
+            } ?: run { showMenu = false }
+        }
         // Artist and album on one line to save room.
         Text(
             buildAnnotatedString {

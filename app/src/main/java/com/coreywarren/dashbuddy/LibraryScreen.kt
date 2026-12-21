@@ -78,6 +78,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var editUri by rememberSaveable { mutableStateOf<String?>(null) }
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var menuUri by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -121,6 +122,13 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
             onSaved = { next -> editUri = if (next) queue.firstOrNull()?.uri else null },
         )
         return
+    }
+
+    // Long-press menu on a song.
+    menuUri?.let { u ->
+        tracks.firstOrNull { it.uri == u }?.let { t ->
+            SongMenu(t, onDismiss = { menuUri = null }, onFixCredits = { editUri = t.uri })
+        }
     }
 
     val inDetail = openAlbum != null || openArtist != null
@@ -167,7 +175,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         val artist = openArtist?.let { n -> artists.firstOrNull { it.first == n } }
 
         when {
-            album != null -> views.SaveableStateProvider("album:${album.key}") { AlbumDetail(album, c, onOpenNow) }
+            album != null -> views.SaveableStateProvider("album:${album.key}") { AlbumDetail(album, c, onOpenNow) { menuUri = it } }
             artist != null -> views.SaveableStateProvider("artist:${artist.first}") {
                 val artistAlbums = remember(artist) { Library.albumsOf(artist.second) }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -240,7 +248,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                     StripeRow(
                                         if (Library.needsCredits(t)) Pal.Amber else Pal.Border, t.title, sub,
                                         onClick = { Library.play(c, songs, i); onOpenNow() },
-                                        onLongClick = { editUri = t.uri },
+                                        onLongClick = { menuUri = t.uri },
                                         leading = { Thumb(t) },
                                         trailing = { IconBtn(Icons.Filled.Edit, "Fix credits for ${t.title}", 22.dp) { editUri = t.uri } },
                                     )
@@ -280,7 +288,7 @@ private fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
 }
 
 @Composable
-private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit) {
+private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit, onMenu: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
@@ -302,6 +310,7 @@ private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit) {
                 (if (t.trackNo > 0) "${t.trackNo}. " else "") + t.title,
                 listOfNotNull(if (t.shownArtist != al.artist) t.shownArtist else null, if (t.durationMs > 0) fmt(t.durationMs) else null).joinToString(" · "),
                 { Library.play(c, al.tracks, i); onOpenNow() },
+                onLongClick = { onMenu(t.uri) },
                 leading = { Thumb(t, 48.dp) },
             )
         }
@@ -335,7 +344,7 @@ private fun AddMusicPanel(onSongs: () -> Unit, onFolder: () -> Unit, onClose: ((
             }
         }
         Spacer(Modifier.height(10.dp))
-        DButton({ YtImport.open = true }, Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red) {
+        DButton({ YtImport.view = null; YtImport.open = true }, Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red) {
             Ic(Icons.Filled.SmartDisplay, 22.dp); Cond("From YouTube or YouTube Music", 19.sp)
         }
         if (Library.importStatus.isNotBlank()) {

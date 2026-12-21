@@ -13,8 +13,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,91 +21,106 @@ import androidx.core.app.NotificationCompat
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.YoutubeDLResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 
 data class YtEntry(val id: String, val title: String, val artist: String, val durationSec: Int)
-
-enum class YtPhase { Idle, Preparing, Listing, Ready, Downloading, Done, Error }
+data class YtCollection(val url: String, val title: String, val artist: String, val cover: String, val entries: List<YtEntry>)
+data class YtHit(val url: String, val title: String, val sub: String, val thumb: String, val isSong: Boolean)
+data class YtJob(val collection: YtCollection, val folder: String, val ids: List<String>)
+enum class ItemState { Queued, Downloading, Done, Had, Failed }
 
 /**
- * YouTube / YouTube Music import, using yt-dlp (youtubedl-android).
- * Lists a playlist or song, then downloads the original audio with tags and cover,
- * one song at a time, straight into a folder inside your music folder.
+ * Get music from YouTube / YouTube Music with yt-dlp (youtubedl-android).
+ * Search or open a link, look at an album or playlist, then add it to the download queue.
+ * The queue runs two songs at a time in the background while you keep browsing.
  */
 object YtImport {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private const val PROC = "dash-import"
     const val NOTE_ID = 42
     private const val CHANNEL = "import"
+    private const val WORKERS = 2
+    const val NO_NETWORK = "Dash Buddy can't reach the internet. Turn on its Network permission, then try again."
 
+    /** Set to switch to the Get music tab (from a share, the library, Now Playing). */
     var open by mutableStateOf(false)
+
+    // Looking things up
     var url by mutableStateOf("")
-    var phase by mutableStateOf(YtPhase.Idle)
+    var query by mutableStateOf("")
+    var kind by mutableStateOf("albums")
+    val hits = mutableStateListOf<YtHit>()
+    var view by mutableStateOf<YtCollection?>(null)
+    var folderName by mutableStateOf("")
+    val skip = mutableStateMapOf<String, Boolean>()
+    var working by mutableStateOf(false)
+        private set
+    var workingText by mutableStateOf("")
         private set
     var message by mutableStateOf("")
         private set
-    var listTitle by mutableStateOf("")
+    var isError by mutableStateOf(false)
         private set
-    var folderName by mutableStateOf("")
-    val entries = mutableStateListOf<YtEntry>()
-    val skip = mutableStateMapOf<String, Boolean>()
 
-    var current by mutableIntStateOf(0)
-        private set
-    var total by mutableIntStateOf(0)
-        private set
-    var songProgress by mutableFloatStateOf(0f)
-        private set
-    var currentTitle by mutableStateOf("")
-        private set
+    // Downloads
+    val jobs = mutableStateListOf<YtJob>()
+    val state = mutableStateMapOf<String, ItemState>()
+    val progress = mutableStateMapOf<String, Float>()
+    val titles = HashMap<String, String>()
+    private val queue = ArrayDeque<Pair<YtEntry, String>>()
+    private val activePids = HashSet<String>()
+    private val lock = Any()
+    private var running = 0
+    @Volatile private var stopAll = false
+
     var ytdlpVersion by mutableStateOf("")
         private set
     var updating by mutableStateOf(false)
         private set
 
-    private var ready = false
-    @Volatile private var cancelled = false
-    private var music = false
+    private val ready = Mutex()
+    private var isReady = false
+    @Volatile private var jsOk = true
     private var lastNote = 0L
 
-    val busy get() = phase == YtPhase.Preparing || phase == YtPhase.Listing || phase == YtPhase.Downloading
+    val downloading: Boolean get() = state.values.any { it == ItemState.Queued || it == ItemState.Downloading }
+    val finished: Int get() = state.values.count { it == ItemState.Done || it == ItemState.Had || it == ItemState.Failed }
 
     fun extractUrl(text: String): String? = Regex("""https?://\S+""").find(text)?.value
 
-    /** Called when a link is shared to Dash Buddy. */
-    fun openWith(text: String?) {
-        val u = text?.let { extractUrl(it) }
-        if (u != null && !busy) {
-            url = u
-            if (phase == YtPhase.Done || phase == YtPhase.Error) phase = YtPhase.Idle
-        }
-        open = true
-    }
+    private suspend fun ui(block: () -> Unit) = withContext(Dispatchers.Main) { block() }
 
-    private fun normalize(raw: String): String {
-        val u = Uri.parse(raw.trim())
-        val host = u.host.orEmpty()
-        music = host.contains("music.youtube")
-        val base = if (music) "https://music.youtube.com" else "https://www.youtube.com"
-        val list = u.getQueryParameter("list")
-        val v = u.getQueryParameter("v")
-        return when {
-            list != null -> "$base/playlist?list=$list"
-            v != null -> "$base/watch?v=$v"
-            host.contains("youtu.be") -> "https://www.youtube.com/watch?v=" + u.lastPathSegment
-            else -> raw.trim()
+    private fun say(text: String, error: Boolean = false) { message = text; isError = error }
+
+    // ---------- setup ----------
+
+    private suspend fun ensureReady(ctx: Context) = ready.withLock {
+        if (isReady) return@withLock
+        ui { workingText = "Getting ready… The first time takes a moment." }
+        YoutubeDL.getInstance().init(ctx.applicationContext)
+        FFmpeg.getInstance().init(ctx.applicationContext)
+        isReady = true
+        // YouTube changes often; keep yt-dlp fresh (at most once a day).
+        val p = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong("ytUpdated", 0L) > 24 * 3600_000L) {
+            ui { workingText = "Updating yt-dlp…" }
+            runCatching { YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.STABLE) }
+                .onSuccess { p.edit().putLong("ytUpdated", System.currentTimeMillis()).apply() }
         }
+        val v = runCatching { YoutubeDL.getInstance().versionName(ctx.applicationContext) }.getOrNull().orEmpty()
+        ui { ytdlpVersion = v }
     }
 
     // yt-dlp needs a JavaScript engine for YouTube. We ship QuickJS as a native file.
-    @Volatile private var jsOk = true
-
     private fun addJs(ctx: Context, req: YoutubeDLRequest) {
         if (!jsOk) return
         val qjs = File(ctx.applicationInfo.nativeLibraryDir, "libqjs.so")
@@ -121,7 +134,7 @@ object YtImport {
         build: () -> YoutubeDLRequest,
         processId: String?,
         cb: ((Float, Long, String) -> Unit)?,
-    ): com.yausername.youtubedl_android.YoutubeDLResponse {
+    ): YoutubeDLResponse {
         val req = build().also { addJs(ctx, it) }
         return try {
             YoutubeDL.getInstance().execute(req, processId, false, cb)
@@ -133,102 +146,252 @@ object YtImport {
         }
     }
 
-    private fun watchUrl(id: String) =
-        (if (music) "https://music.youtube.com/watch?v=" else "https://www.youtube.com/watch?v=") + id
-
-    private suspend fun ui(block: () -> Unit) = withContext(Dispatchers.Main) { block() }
-
-    private suspend fun ensureReady(ctx: Context) {
-        if (ready) return
-        ui { phase = YtPhase.Preparing; message = "Getting ready… The first time takes a moment." }
-        YoutubeDL.getInstance().init(ctx.applicationContext)
-        FFmpeg.getInstance().init(ctx.applicationContext)
-        ready = true
-        // YouTube changes often; keep yt-dlp fresh (at most once a day).
-        val p = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - p.getLong("ytUpdated", 0L) > 24 * 3600_000L) {
-            ui { message = "Updating yt-dlp…" }
-            runCatching { YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.STABLE) }
-                .onSuccess { p.edit().putLong("ytUpdated", System.currentTimeMillis()).apply() }
-        }
-        val v = runCatching { YoutubeDL.getInstance().versionName(ctx.applicationContext) }.getOrNull().orEmpty()
-        ui { ytdlpVersion = v }
+    private fun json(ctx: Context, target: String, limit: Int? = null): JSONObject {
+        val out = run(ctx, {
+            YoutubeDLRequest(target).apply {
+                addOption("--flat-playlist")
+                addOption("-J")
+                addOption("--no-warnings")
+                if (limit != null) addOption("--playlist-end", limit.toString())
+            }
+        }, null, null).out
+        return JSONObject(out)
     }
 
-    /** Lists the songs in the link without downloading anything. */
-    fun find(ctx: Context) {
-        val raw = url.trim()
-        if (raw.isEmpty() || busy) return
+    private fun clean(s: String?) = if (s == null || s == "null") "" else s.trim()
+
+    private fun thumbOf(o: JSONObject): String {
+        val arr = o.optJSONArray("thumbnails") ?: return clean(o.optString("thumbnail"))
+        for (i in arr.length() - 1 downTo 0) {
+            val u = clean(arr.optJSONObject(i)?.optString("url"))
+            if (u.startsWith("http")) return u
+        }
+        return ""
+    }
+
+    private fun artistOf(o: JSONObject): String =
+        listOf("artist", "album_artist", "channel", "uploader").map { clean(o.optString(it)) }
+            .firstOrNull { it.isNotEmpty() }.orEmpty().removeSuffix(" - Topic")
+
+    // ---------- looking things up ----------
+
+    private fun lookup(ctx: Context, label: String, block: suspend () -> Unit) {
+        if (working) return
+        working = true; workingText = label; say("")
         scope.launch {
             try {
                 ensureReady(ctx)
-                ui { phase = YtPhase.Listing; message = "Finding songs…" }
-                val target = normalize(raw)
-                val out = run(ctx, {
-                    YoutubeDLRequest(target).apply {
-                        addOption("--flat-playlist")
-                        addOption("-J")
-                        addOption("--no-warnings")
-                        if (target.contains("list=RD")) addOption("--playlist-end", "50")
-                    }
-                }, null, null).out
-                val o = JSONObject(out)
-                val arr = o.optJSONArray("entries")
-                val found = if (arr != null) {
-                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { toEntry(it) }
-                } else listOfNotNull(toEntry(o))
-                val title = if (arr != null) clean(o.optString("title")) else ""
-                ui {
-                    entries.clear(); entries.addAll(found)
-                    skip.clear()
-                    listTitle = title
-                    folderName = safeFolder(title.ifBlank { "YouTube" })
-                    if (found.isEmpty()) {
-                        phase = YtPhase.Error; message = "No songs found. The playlist may be private or empty."
-                    } else {
-                        phase = YtPhase.Ready; message = ""
-                    }
-                }
+                ui { workingText = label }
+                block()
             } catch (e: Exception) {
-                ui { phase = YtPhase.Error; message = friendly(e) }
+                ui { say(friendly(e), error = true) }
+            } finally {
+                ui { working = false }
             }
         }
     }
 
-    private fun clean(s: String?) = if (s == null || s == "null") "" else s.trim()
+    /** Searches YouTube Music. [kind]: albums, songs or playlists. */
+    fun search(ctx: Context) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val section = when (kind) { "songs" -> "songs"; "playlists" -> "community+playlists"; else -> "albums" }
+        val target = "https://music.youtube.com/search?q=" + URLEncoder.encode(q, "UTF-8") + "#" + section
+        lookup(ctx, "Searching…") {
+            val o = json(ctx, target, limit = 30)
+            val arr = o.optJSONArray("entries")
+            val found = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }.mapNotNull { e ->
+                val u = clean(e.optString("url")).ifEmpty { clean(e.optString("webpage_url")) }
+                val t = clean(e.optString("title"))
+                if (u.isEmpty() || t.isEmpty()) null
+                else YtHit(u, t, artistOf(e), thumbOf(e), u.contains("watch?v=") || u.contains("youtu.be/"))
+            }
+            ui {
+                hits.clear(); hits.addAll(found)
+                if (found.isEmpty()) say("Nothing found.")
+            }
+        }
+    }
+
+    /** Starts a search from elsewhere, e.g. "find this album" on a song. */
+    fun searchFor(ctx: Context, q: String, k: String = "albums") {
+        query = q; kind = k; view = null; open = true
+        search(ctx)
+    }
+
+    private fun normalize(raw: String): String {
+        val u = Uri.parse(raw.trim())
+        val host = u.host.orEmpty()
+        val base = if (host.contains("music.youtube")) "https://music.youtube.com" else "https://www.youtube.com"
+        val list = u.getQueryParameter("list")
+        val v = u.getQueryParameter("v")
+        return when {
+            list != null -> "$base/playlist?list=$list"
+            v != null -> "$base/watch?v=$v"
+            host.contains("youtu.be") -> "https://www.youtube.com/watch?v=" + u.lastPathSegment
+            else -> raw.trim()
+        }
+    }
+
+    /** Opens an album, playlist or song link and shows its songs. */
+    fun openLink(ctx: Context, link: String = url) {
+        val raw = link.trim()
+        if (raw.isEmpty()) return
+        lookup(ctx, "Finding songs…") {
+            val target = normalize(raw)
+            val o = json(ctx, target, limit = if (target.contains("list=RD")) 50 else null)
+            val arr = o.optJSONArray("entries")
+            val entries = if (arr != null) {
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { toEntry(it) }
+            } else listOfNotNull(toEntry(o))
+            val title = clean(o.optString("title")).removePrefix("Album - ").ifEmpty { entries.firstOrNull()?.title.orEmpty() }
+            val c = YtCollection(target, title, artistOf(o), thumbOf(o), entries)
+            ui {
+                if (entries.isEmpty()) {
+                    say("No songs found. It may be private or empty.", error = true)
+                } else {
+                    skip.clear()
+                    folderName = safeFolder(if (arr != null) title else "YouTube").ifBlank { "YouTube" }
+                    view = c
+                }
+            }
+        }
+    }
+
+    fun openHit(ctx: Context, h: YtHit) = openLink(ctx, h.url)
+
+    /** A link shared to Dash Buddy opens Get music and loads it. */
+    fun openWith(ctx: Context, text: String?) {
+        val u = text?.let { extractUrl(it) }
+        open = true
+        if (u != null) { url = u; view = null; openLink(ctx, u) }
+    }
 
     private fun toEntry(e: JSONObject): YtEntry? {
         val id = clean(e.optString("id"))
         val title = clean(e.optString("title"))
         if (id.isEmpty() || title == "[Private video]" || title == "[Deleted video]") return null
-        val artist = listOf("artist", "channel", "uploader").map { clean(e.optString(it)) }.firstOrNull { it.isNotEmpty() }
-            .orEmpty().removeSuffix(" - Topic")
-        return YtEntry(id, title.ifEmpty { "Untitled" }, artist, e.optDouble("duration", 0.0).let { if (it.isNaN()) 0 else it.toInt() })
+        val d = e.optDouble("duration", 0.0)
+        return YtEntry(id, title.ifEmpty { "Untitled" }, artistOf(e), if (d.isNaN()) 0 else d.toInt())
     }
 
     fun safeFolder(s: String) = s.replace(Regex("""[/\\:*?"<>|]"""), " ").replace(Regex("""\s+"""), " ").trim().take(80)
 
-    /** Quick check when the screen opens: can Dash Buddy reach YouTube at all? */
-    fun checkNetwork() {
-        if (busy) return
-        scope.launch {
-            val ok = runCatching { java.net.InetAddress.getByName("music.youtube.com") }.isSuccess
-            ui {
-                if (!ok && !busy) message = NO_NETWORK
-                else if (ok && message == NO_NETWORK) message = ""
+    // ---------- downloads ----------
+
+    /** Adds the chosen songs of the open album or playlist to the download queue. */
+    fun enqueue(ctx: Context) {
+        val c = view ?: return
+        if (Library.treeUri == null) { say("Choose your music folder in Library first.", error = true); return }
+        val folder = safeFolder(folderName).ifBlank { "YouTube" }
+        val picks = c.entries.filter { skip[it.id] != true && state[it.id].let { s -> s == null || s == ItemState.Failed } }
+        if (picks.isEmpty()) return
+        val app = ctx.applicationContext
+        if (!downloading) { state.clear(); progress.clear(); jobs.clear() }
+        stopAll = false
+        jobs.add(0, YtJob(c, folder, picks.map { it.id }))
+        synchronized(lock) {
+            picks.forEach { e ->
+                titles[e.id] = e.title
+                state[e.id] = ItemState.Queued
+                progress[e.id] = 0f
+                queue.addLast(e to folder)
+            }
+        }
+        runCatching { app.startForegroundService(Intent(app, ImportService::class.java)) }
+        startWorkers(app)
+    }
+
+    private fun startWorkers(app: Context) {
+        val toStart = synchronized(lock) {
+            val n = (WORKERS - running).coerceAtMost(queue.size).coerceAtLeast(0)
+            running += n
+            n
+        }
+        repeat(toStart) { i -> scope.launch { work(app, "dl-${SystemClock.elapsedRealtimeNanos()}-$i") } }
+    }
+
+    private suspend fun work(app: Context, pid: String) {
+        var sinceScan = 0
+        try {
+            ensureReady(app)
+            val archive = File(app.filesDir, "yt-archive.txt")
+            while (!stopAll) {
+                val next = synchronized(lock) { queue.removeFirstOrNull() } ?: break
+                val (e, folder) = next
+                ui { state[e.id] = ItemState.Downloading; progress[e.id] = 0f }
+                note(app)
+                val dir = File(app.cacheDir, "yt/${e.id}").apply { deleteRecursively(); mkdirs() }
+                synchronized(lock) { activePids.add(pid) }
+                val result = try {
+                    run(app, {
+                        YoutubeDLRequest("https://music.youtube.com/watch?v=${e.id}").apply {
+                            addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                            addOption("-x")
+                            addOption("--audio-format", "m4a") // m4a is kept as is (no re-encoding)
+                            addOption("--embed-metadata")
+                            addOption("--embed-thumbnail")
+                            addOption("--convert-thumbnails", "jpg")
+                            addOption("--no-playlist")
+                            addOption("--no-mtime")
+                            addOption("--download-archive", archive.path)
+                            addOption("-o", dir.path + "/%(title).150B [%(id)s].%(ext)s")
+                        }
+                    }, pid) { p, _, _ ->
+                        progress[e.id] = (p / 100f).coerceIn(0f, 1f)
+                        note(app)
+                    }
+                    val audio = dir.listFiles()?.filter {
+                        it.isFile && it.length() > 0 && it.extension.lowercase() in setOf("m4a", "mp3", "opus", "ogg", "webm", "aac", "flac")
+                    }.orEmpty()
+                    when {
+                        audio.isEmpty() -> ItemState.Had
+                        Library.addDownloaded(app, audio.first(), folder) -> ItemState.Done
+                        else -> ItemState.Failed
+                    }
+                } catch (ex: Exception) {
+                    if (stopAll) null else ItemState.Failed
+                } finally {
+                    synchronized(lock) { activePids.remove(pid) }
+                    dir.deleteRecursively()
+                }
+                ui { if (result == null) state.remove(e.id) else state[e.id] = result }
+                if (result == ItemState.Done && ++sinceScan >= 5) {
+                    sinceScan = 0
+                    withContext(Dispatchers.Main) { Library.scan(app, force = true) }
+                }
+            }
+        } catch (e: Exception) {
+            ui { say(friendly(e), error = true) }
+        } finally {
+            val last = synchronized(lock) { running--; running == 0 }
+            if (last) {
+                ui {
+                    if (stopAll) state.entries.filter { it.value == ItemState.Queued || it.value == ItemState.Downloading }
+                        .map { it.key }.forEach { state.remove(it) }
+                }
+                withContext(Dispatchers.Main) { Library.scan(app, force = true) }
+                runCatching { app.stopService(Intent(app, ImportService::class.java)) }
+                runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTE_ID) }
             }
         }
     }
 
-    fun cancel() {
-        cancelled = true
-        runCatching { YoutubeDL.getInstance().destroyProcessById(PROC) }
+    /** Stops everything: clears the queue and ends the songs in progress. */
+    fun stop() {
+        stopAll = true
+        val pids = synchronized(lock) {
+            queue.forEach { state.remove(it.first.id) }
+            queue.clear()
+            activePids.toList()
+        }
+        pids.forEach { runCatching { YoutubeDL.getInstance().destroyProcessById(it) } }
     }
 
     fun update(ctx: Context) {
-        if (busy || updating) return
+        if (updating) return
+        updating = true
         scope.launch {
-            ui { updating = true }
             try {
                 ensureReady(ctx)
                 val r = YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.STABLE)
@@ -236,92 +399,26 @@ object YtImport {
                 val v = YoutubeDL.getInstance().versionName(ctx.applicationContext).orEmpty()
                 ui {
                     ytdlpVersion = v
-                    if (phase != YtPhase.Ready) phase = YtPhase.Idle
-                    message = if (r == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "yt-dlp is up to date." else "yt-dlp updated."
+                    say(if (r == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "yt-dlp is up to date." else "yt-dlp updated.")
                 }
             } catch (e: Exception) {
-                ui { message = friendly(e).let { if (it == NO_NETWORK) it else "Couldn't update yt-dlp: $it" } }
+                ui { say(friendly(e).let { if (it == NO_NETWORK) it else "Couldn't update yt-dlp: $it" }, error = true) }
             } finally {
                 ui { updating = false }
             }
         }
     }
 
-    /** Downloads the chosen songs into [folderName] inside the music folder. */
-    fun download(ctx: Context) {
-        val picks = entries.filter { skip[it.id] != true }
-        if (picks.isEmpty() || busy) return
-        if (Library.treeUri == null) { message = "Choose your music folder in Library first."; return }
-        val app = ctx.applicationContext
-        val folder = safeFolder(folderName).ifBlank { "YouTube" }
-        cancelled = false
-        runCatching { app.startForegroundService(Intent(app, ImportService::class.java)) }
+    /** Quick check when the screen opens: can Dash Buddy reach YouTube at all? */
+    fun checkNetwork() {
         scope.launch {
-            var added = 0; var had = 0; var failed = 0; var lastError = ""
-            ui { phase = YtPhase.Downloading; total = picks.size; current = 0; message = "" }
-            try {
-                ensureReady(app)
-                ui { phase = YtPhase.Downloading }
-                val tmpRoot = File(app.cacheDir, "yt").apply { deleteRecursively(); mkdirs() }
-                val archive = File(app.filesDir, "yt-archive.txt")
-                for ((i, e) in picks.withIndex()) {
-                    if (cancelled) break
-                    ui { current = i + 1; currentTitle = e.title; songProgress = 0f }
-                    note(app)
-                    val dir = File(tmpRoot, e.id).apply { mkdirs() }
-                    try {
-                        run(app, {
-                            YoutubeDLRequest(watchUrl(e.id)).apply {
-                                addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-                                addOption("-x")
-                                addOption("--audio-format", "m4a") // m4a is kept as is (no re-encoding)
-                                addOption("--embed-metadata")
-                                addOption("--embed-thumbnail")
-                                addOption("--convert-thumbnails", "jpg")
-                                addOption("--no-playlist")
-                                addOption("--no-mtime")
-                                addOption("--download-archive", archive.path)
-                                addOption("-o", dir.path + "/%(title).150B [%(id)s].%(ext)s")
-                            }
-                        }, PROC) { p, _, _ ->
-                            songProgress = (p / 100f).coerceIn(0f, 1f)
-                            note(app)
-                        }
-                        val audio = dir.listFiles()?.filter {
-                            it.isFile && it.length() > 0 && it.extension.lowercase() in setOf("m4a", "mp3", "opus", "ogg", "webm", "aac", "flac")
-                        }.orEmpty()
-                        if (audio.isEmpty()) had++ // already downloaded before (in the archive)
-                        else if (Library.addDownloaded(app, audio.first(), folder)) added++
-                        else { failed++; lastError = "Couldn't save into your music folder." }
-                    } catch (ex: YoutubeDL.CanceledException) {
-                        break
-                    } catch (ex: Exception) {
-                        if (cancelled) break
-                        failed++; lastError = friendly(ex)
-                    } finally {
-                        dir.deleteRecursively()
-                    }
-                }
-                val summary = buildString {
-                    append(if (cancelled) "Stopped. " else "Done. ")
-                    append("Added $added")
-                    if (had > 0) append(", $had already downloaded")
-                    if (failed > 0) append(", $failed failed")
-                    append(".")
-                    if (failed > 0 && lastError.isNotBlank()) append(" $lastError")
-                }
-                ui { phase = YtPhase.Done; message = summary }
-                withContext(Dispatchers.Main) { Library.scan(app, force = true) }
-            } catch (e: Exception) {
-                ui { phase = YtPhase.Error; message = friendly(e) }
-            } finally {
-                runCatching { app.stopService(Intent(app, ImportService::class.java)) }
-                runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTE_ID) }
+            val ok = runCatching { java.net.InetAddress.getByName("music.youtube.com") }.isSuccess
+            ui {
+                if (!ok) say(NO_NETWORK, error = true)
+                else if (message == NO_NETWORK) say("")
             }
         }
     }
-
-    const val NO_NETWORK = "Dash Buddy can't reach the internet. Turn on its Network permission, then try again."
 
     fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
@@ -330,7 +427,7 @@ object YtImport {
                 m.contains("failed to update", true) || m.contains("Unable to resolve host", true) -> NO_NETWORK
             m.contains("Sign in to confirm", true) -> "YouTube asked to confirm you're not a bot. Tap Update yt-dlp, then try again."
             m.contains("private", true) -> "This playlist or song is private."
-            m.contains("does not exist", true) -> "Playlist not found. It has to be public or unlisted."
+            m.contains("does not exist", true) -> "Not found. It has to be public or unlisted."
             m.contains("unviewable", true) -> "Mix and Radio playlists can't be imported. Save the songs to a normal playlist first."
             m.contains("network", true) || m.contains("timed out", true) -> "No internet connection."
             m.contains("Unsupported URL", true) || m.contains("not a valid URL", true) -> "That doesn't look like a YouTube link."
@@ -338,43 +435,40 @@ object YtImport {
         }
     }
 
-    private fun channel(ctx: Context) {
-        val nm = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE)
-        if (nm.getBoolean("importChannel", false)) return
-        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "YouTube import", NotificationManager.IMPORTANCE_LOW)
-        )
-        nm.edit().putBoolean("importChannel", true).apply()
-    }
+    // ---------- notification ----------
 
     fun buildNote(ctx: Context): android.app.Notification {
-        channel(ctx)
-        val open = PendingIntent.getActivity(
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
+        )
+        val tap = PendingIntent.getActivity(
             ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("openImport", true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val done = ((current - 1).coerceAtLeast(0) * 100 + (songProgress * 100).toInt())
+        val total = state.size
+        val done = finished
+        val now = state.filter { it.value == ItemState.Downloading }.keys.mapNotNull { titles[it] }
         return NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(if (total > 0) "Importing song $current of $total" else "Importing from YouTube")
-            .setContentText(currentTitle)
-            .setProgress((total * 100).coerceAtLeast(1), done, total == 0)
+            .setContentTitle(if (total > 0) "Downloading · $done of $total done" else "Downloading")
+            .setContentText(now.joinToString(" · "))
+            .setProgress(total.coerceAtLeast(1), done, total == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
+            .setContentIntent(tap)
             .build()
     }
 
     @SuppressLint("MissingPermission")
     private fun note(ctx: Context) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastNote < 700) return
+        if (now - lastNote < 800) return
         lastNote = now
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(NOTE_ID, buildNote(ctx)) }
     }
 }
 
-/** Keeps the import running with the screen off, with a progress notification. */
+/** Keeps downloads running with the screen off, with a progress notification. */
 class ImportService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
