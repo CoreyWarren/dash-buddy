@@ -26,7 +26,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
-- 0.1.18 Playlists (.m3u8 in a Playlists folder, follow renamed songs, reorder, swipe to remove, rename, delete); Add to playlist on Now Playing; press-and-hold menus on songs, albums, artists, playlists, Now Playing artist/album and YouTube results; cancel any download on the spot; delete a finished download; download a result straight from search; song progress on the mini player; quieter unselected tabs instead of the red bar
+- 0.1.20 Playlists (.m3u8 in a Playlists folder, follow renamed songs, reorder, swipe to remove, rename, delete); Add to playlist on Now Playing; press-and-hold menus on songs, albums, artists, playlists, Now Playing artist/album and YouTube results; cancel any download on the spot; delete a finished download; download a result straight from search; song progress on the mini player; quieter unselected tabs instead of the red bar
 - 0.1.17 Queue (stacking Play next, Add to queue, drag to reorder, swipe to remove, played history); shuffle that keeps Play next working; loops, credits, play counts and artwork follow a song when it's renamed or moved
 - 0.1.16 Go to album (Dash Buddy, YouTube Music app or browser, set in Settings), from songs and album pages
 - 0.1.15 Faster Get music lookups; songs open instantly; albums show at once
