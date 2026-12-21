@@ -228,7 +228,7 @@ object YtImport {
                     message = if (r == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "yt-dlp is up to date." else "yt-dlp updated."
                 }
             } catch (e: Exception) {
-                ui { message = "Couldn't update yt-dlp: ${friendly(e)}" }
+                ui { message = friendly(e).let { if (it == NO_NETWORK) it else "Couldn't update yt-dlp: $it" } }
             } finally {
                 ui { updating = false }
             }
@@ -309,14 +309,18 @@ object YtImport {
         }
     }
 
+    const val NO_NETWORK = "Dash Buddy can't reach the internet. Turn on its Network permission, then try again."
+
     fun friendly(e: Exception): String {
         val m = e.message.orEmpty()
         return when {
+            m.contains("No address associated with hostname", true) || m.contains("Errno 7", true) ||
+                m.contains("failed to update", true) || m.contains("Unable to resolve host", true) -> NO_NETWORK
             m.contains("Sign in to confirm", true) -> "YouTube asked to confirm you're not a bot. Tap Update yt-dlp, then try again."
             m.contains("private", true) -> "This playlist or song is private."
             m.contains("does not exist", true) -> "Playlist not found. It has to be public or unlisted."
             m.contains("unviewable", true) -> "Mix and Radio playlists can't be imported. Save the songs to a normal playlist first."
-            m.contains("Unable to resolve host", true) || m.contains("network", true) || m.contains("timed out", true) -> "No internet connection."
+            m.contains("network", true) || m.contains("timed out", true) -> "No internet connection."
             m.contains("Unsupported URL", true) || m.contains("not a valid URL", true) -> "That doesn't look like a YouTube link."
             else -> m.lines().lastOrNull { it.isNotBlank() }?.trim()?.take(200) ?: "Something went wrong."
         }

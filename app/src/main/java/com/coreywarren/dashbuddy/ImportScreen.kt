@@ -1,6 +1,9 @@
 package com.coreywarren.dashbuddy
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -108,7 +111,22 @@ fun ImportScreen(onClose: () -> Unit) {
                         Body(YtImport.message, 16.sp, color = Pal.Ink)
                     }
                     YtPhase.Error -> Body(YtImport.message, 16.sp, color = Pal.RedInk)
-                    else -> if (YtImport.message.isNotBlank() && phase != YtPhase.Done) Body(YtImport.message, 15.sp)
+                    else -> if (YtImport.message.isNotBlank() && phase != YtPhase.Done) {
+                        Body(YtImport.message, 15.sp, color = if (YtImport.message == YtImport.NO_NETWORK) Pal.RedInk else Pal.Dim)
+                    }
+                }
+                if (YtImport.message == YtImport.NO_NETWORK) {
+                    Spacer(Modifier.height(10.dp))
+                    Panel(Pal.Red) {
+                        Cond("Settings → Apps → Dash Buddy → Permissions → Network → Allow", 18.sp, color = Pal.Ink, maxLines = 3)
+                        Spacer(Modifier.height(10.dp))
+                        DButton({
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) { Cond("Open Dash Buddy's settings", 19.sp) }
+                    }
                 }
             }
 
