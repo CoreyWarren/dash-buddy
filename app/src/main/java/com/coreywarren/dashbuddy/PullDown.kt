@@ -1,11 +1,11 @@
 package com.coreywarren.dashbuddy
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,7 +38,9 @@ import kotlin.math.abs
 class PullDownState {
     internal val zones = mutableStateListOf<LayoutCoordinates>()
     internal var root: LayoutCoordinates? = null
-    internal val offset = Animatable(0f)
+    /** How far the page is pulled down, in pixels. Read only while drawing, so following the finger is cheap. */
+    internal var offset by androidx.compose.runtime.mutableFloatStateOf(0f)
+    internal var settling: kotlinx.coroutines.Job? = null
 
     /** Marks an area that keeps its own vertical drags. */
     fun exclude(): Modifier = Modifier.composed {
@@ -75,8 +77,16 @@ fun Modifier.pullDownToClose(
     this
         .onGloballyPositioned { state.root = it }
         .graphicsLayer {
-            translationY = state.offset.value
-            alpha = 1f - (state.offset.value / (size.height.coerceAtLeast(1f))).coerceIn(0f, 0.4f)
+            // The page moves 1:1 with your finger, shrinks a touch and rounds its corners as it goes,
+            // so it feels like a card you're holding.
+            val f = (state.offset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            translationY = state.offset
+            val sc = 1f - 0.08f * f
+            scaleX = sc; scaleY = sc
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+            shape = androidx.compose.foundation.shape.RoundedCornerShape((28f * f.coerceAtMost(0.5f) * 2f).dp)
+            clip = state.offset > 0f
+            shadowElevation = if (state.offset > 0f) 24f else 0f
         }
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -85,10 +95,14 @@ fun Modifier.pullDownToClose(
                 val atTop = (scroll?.value ?: 0) == 0
                 val winPos = state.root?.let { r -> runCatching { r.localToWindow(down.position) }.getOrNull() } ?: down.position
                 if (!atTop || state.excluded(winPos)) return@awaitEachGesture
+                // Catch a page that's still springing back.
+                state.settling?.cancel()
+                val startOffset = state.offset
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)
                 var total = Offset.Zero
-                var taking = false
+                var taking = startOffset > 0f
+                var takeY = 0f
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -100,26 +114,38 @@ fun Modifier.pullDownToClose(
                             // Only a mostly-downward drag is ours; anything else goes to the page as usual.
                             if (total.y > 0 && abs(total.y) > abs(total.x) * 1.4f && (scroll?.value ?: 0) == 0) {
                                 taking = true
+                                takeY = total.y // start from here, so the page doesn't jump
                                 DebugLog.log("ui", "swipe down started")
                             } else return@awaitEachGesture
                         }
                     }
                     if (taking) {
                         ch.consume()
-                        // A little resistance so it feels attached, not loose.
-                        val pulled = (total.y - slop).coerceAtLeast(0f) * 0.85f
-                        scope.launch { state.offset.snapTo(pulled) }
+                        state.offset = (startOffset + total.y - takeY).coerceAtLeast(0f)
                     }
                 }
                 if (taking) {
                     val v = tracker.calculateVelocity().y
-                    val go = state.offset.value > farPx || (v > flickPx && state.offset.value > slop)
-                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.value.toInt()}px speed=${v.toInt()}px/s -> " + if (go) "close" else "spring back")
-                    if (go) {
-                        close()
-                        scope.launch { state.offset.snapTo(0f) }
-                    } else {
-                        scope.launch { state.offset.animateTo(0f) }
+                    val height = (state.root?.size?.height ?: 2000).toFloat()
+                    val go = state.offset > farPx || (v > flickPx && state.offset > slop)
+                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px speed=${v.toInt()}px/s -> " + if (go) "close" else "spring back")
+                    state.settling = scope.launch {
+                        if (go) {
+                            // Carry the throw through and off the bottom, then leave.
+                            androidx.compose.animation.core.animate(
+                                state.offset, height, v.coerceAtLeast(1500f),
+                                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 900f),
+                            ) { value, _ -> state.offset = value }
+                            close()
+                            kotlinx.coroutines.delay(60)
+                            state.offset = 0f
+                        } else {
+                            // Settle back with a little weight.
+                            androidx.compose.animation.core.animate(
+                                state.offset, 0f, v,
+                                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f),
+                            ) { value, _ -> state.offset = value }
+                        }
                     }
                 }
             }
