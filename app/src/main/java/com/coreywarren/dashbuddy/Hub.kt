@@ -48,6 +48,10 @@ object Hub {
     var themeStrength by mutableIntStateOf(100)
     /** The Play button's own colour strength, in percent (25 to 300). */
     var playStrength by mutableIntStateOf(150)
+    /** The seek bar's own colour strength, in percent (25 to 500). */
+    var seekStrength by mutableIntStateOf(100)
+    /** Show only icons (no words) on Shuffle, Repeat, Queue and Playlist. */
+    var hideButtonLabels by mutableStateOf(false)
     /** Gradient drift: 0 off, 1 slow, 2 normal, 3 fast. */
     var themeSpeed by mutableIntStateOf(2)
     /** Show the cover's opposite colours while a button is held down. */
@@ -121,6 +125,8 @@ object Hub {
         themeSeek = p.getBoolean("themeSeek", true)
         themeStrength = p.getInt("themeStrength", 100)
         playStrength = p.getInt("playStrength", 150)
+        seekStrength = p.getInt("seekStrength", 100)
+        hideButtonLabels = p.getBoolean("hideButtonLabels", false)
         themeSpeed = p.getInt("themeSpeed", 2)
         themeInvertPress = p.getBoolean("themeInvertPress", true)
         playShadow = p.getBoolean("playShadow", true)
@@ -140,6 +146,8 @@ object Hub {
             .putBoolean("themeSeek", themeSeek)
             .putInt("themeStrength", themeStrength)
             .putInt("playStrength", playStrength)
+            .putInt("seekStrength", seekStrength)
+            .putBoolean("hideButtonLabels", hideButtonLabels)
             .putInt("themeSpeed", themeSpeed)
             .putBoolean("themeInvertPress", themeInvertPress)
             .putBoolean("playShadow", playShadow)

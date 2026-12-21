@@ -731,8 +731,8 @@ private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, l
         border = if (on) Pal.Green else Pal.Border, minHeight = 60.dp, desc = label,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Ic(icon, 24.dp)
-            Cond(label, 15.sp, maxLines = 1)
+            if (Hub.hideButtonLabels) Ic(icon, 30.dp)
+            else { Ic(icon, 24.dp); Cond(label, 15.sp, maxLines = 1) }
         }
     }
 }
@@ -746,7 +746,7 @@ private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size
             androidx.compose.material3.Icon(
                 icon, null,
                 Modifier.size(size).offset(x = 1.5.dp, y = 3.dp).blur(4.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-                tint = androidx.compose.ui.graphics.Color.Black.copy(alpha = if (Hub.playStrength > 200) 0.75f else 0.55f),
+                tint = androidx.compose.ui.graphics.Color.Black.copy(alpha = if (Hub.playStrength > 200) 0.8f else 0.55f),
             )
         }
         Ic(icon, size)

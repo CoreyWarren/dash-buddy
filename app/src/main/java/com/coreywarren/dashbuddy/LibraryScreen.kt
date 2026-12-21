@@ -752,15 +752,16 @@ private fun ThemeSettings() {
                 Chip("Seek bar", Hub.themeSeek) { Hub.themeSeek = !Hub.themeSeek; save() }
             }
 
-            SectionLabel("Play button strength", Modifier.padding(top = 10.dp))
-            Body("200% shows the cover's own colours; above that leans towards white.", 14.sp)
-            Spacer(Modifier.height(4.dp))
+            Body("Strength: 200% shows the cover's own colours; above that gets brighter, towards white.", 14.sp, Modifier.padding(top = 10.dp))
+            SectionLabel("Play button", Modifier.padding(top = 8.dp))
             Stepper("${Hub.playStrength}%", onMinus = { Hub.playStrength = (Hub.playStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.playStrength = (Hub.playStrength + 25).coerceAtMost(300); save() })
-
-            SectionLabel("Other buttons strength", Modifier.padding(top = 10.dp))
+                onPlus = { Hub.playStrength = (Hub.playStrength + 25).coerceAtMost(500); save() })
+            SectionLabel("Other buttons", Modifier.padding(top = 8.dp))
             Stepper("${Hub.themeStrength}%", onMinus = { Hub.themeStrength = (Hub.themeStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(300); save() })
+                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(500); save() })
+            SectionLabel("Seek bar", Modifier.padding(top = 8.dp))
+            Stepper("${Hub.seekStrength}%", onMinus = { Hub.seekStrength = (Hub.seekStrength - 25).coerceAtLeast(25); save() },
+                onPlus = { Hub.seekStrength = (Hub.seekStrength + 25).coerceAtMost(500); save() })
 
             SectionLabel("Movement", Modifier.padding(top = 10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -777,6 +778,8 @@ private fun ThemeSettings() {
                 onPlus = { Hub.themeLoudBoost = (Hub.themeLoudBoost + 25).coerceAtMost(300); save() })
 
             SectionLabel("Extras", Modifier.padding(top = 10.dp))
+            Chip("Icons only on Shuffle, Repeat, Queue, Playlist", Hub.hideButtonLabels, Modifier.fillMaxWidth()) { Hub.hideButtonLabels = !Hub.hideButtonLabels; save() }
+            Spacer(Modifier.height(8.dp))
             Chip("Opposite colours while a button is held", Hub.themeInvertPress, Modifier.fillMaxWidth()) { Hub.themeInvertPress = !Hub.themeInvertPress; save() }
             Spacer(Modifier.height(8.dp))
             Chip("Shadow under the play and pause symbol", Hub.playShadow, Modifier.fillMaxWidth()) { Hub.playShadow = !Hub.playShadow; save() }
