@@ -175,7 +175,8 @@ fun PrecisionSeekBar(
             val played = Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5)
             if (songTheme != null && Hub.themeSeek) {
                 val fb = seekField.brush
-                if (fb != null && seekField.update(songTheme, songTheme.seek(), Offset(seekOrigin[0], seekOrigin[1]), 1f, 120f))
+                // Along the bar: the pattern is sized to the bar's length so colours flow down it.
+                if (fb != null && seekField.update(songTheme, songTheme.seek(), trackW, trackW / 5f, Offset(3.1f, 7.7f), 1f))
                     drawRoundRect(fb, Offset(padPx, cy - r5), played, CornerRadius(r5))
                 else drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
             }

@@ -357,9 +357,12 @@ fun rememberSongTheme(stored: List<Int>?): SongTheme? {
  * ---------------------------------------------------------------------------------------------- */
 
 private const val NOISE_SRC = """
-uniform float2 origin;
+uniform float2 size;
+uniform float2 seed;
 uniform float time;
-uniform float scale;
+uniform float detail;
+uniform float warp;
+uniform float fine;
 uniform float count;
 uniform float4 cuts;
 uniform float soft;
@@ -370,37 +373,42 @@ layout(color) uniform half4 c2;
 layout(color) uniform half4 c3;
 layout(color) uniform half4 c4;
 
-float hash(float2 p) {
-    p = fract(p * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+float3 mod289(float3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+float2 mod289(float2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+float3 permute(float3 x) { return mod289(((x * 34.0) + 1.0) * x); }
+
+// Simplex noise (Gustavson / Ashima): smooth everywhere, no blocks or seams, values about -1..1.
+float snoise(float2 v) {
+    float4 C = float4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+    float2 i = floor(v + dot(v, C.yy));
+    float2 x0 = v - i + dot(i, C.xx);
+    float2 i1 = (x0.x > x0.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    float4 x12 = x0.xyxy + C.xxzz;
+    x12.xy -= i1;
+    i = mod289(i);
+    float3 p = permute(permute(i.y + float3(0.0, i1.y, 1.0)) + i.x + float3(0.0, i1.x, 1.0));
+    float3 m = max(0.5 - float3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
+    m = m * m;
+    m = m * m;
+    float3 x = 2.0 * fract(p * C.www) - 1.0;
+    float3 h = abs(x) - 0.5;
+    float3 ox = floor(x + 0.5);
+    float3 a0 = x - ox;
+    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+    float3 g = float3(a0.x * x0.x + h.x * x0.y, a0.y * x12.x + h.y * x12.y, a0.z * x12.z + h.z * x12.w);
+    return 130.0 * dot(m, g);
 }
-float noise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
-    float a = hash(i);
-    float b = hash(i + float2(1.0, 0.0));
-    float c = hash(i + float2(0.0, 1.0));
-    float d = hash(i + float2(1.0, 1.0));
-    float2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-float fbm(float2 p) {
-    float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-        v += a * noise(p);
-        p = p * 2.03 + float2(1.7, 9.2);
-        a *= 0.5;
-    }
-    return v;
-}
+
 half4 main(float2 xy) {
-    float2 p = (xy + origin) / scale;
-    float2 q = float2(fbm(p + float2(0.0, time * 0.07)), fbm(p + float2(5.2, 1.3) - time * 0.06));
-    float2 r = float2(fbm(p + 3.0 * q + float2(1.7, 9.2) + time * 0.04), fbm(p + 3.0 * q + float2(8.3, 2.8) - time * 0.03));
-    float v = fbm(p + 2.6 * r);
-    v = clamp((v - 0.18) / 0.62, 0.0, 1.0);
+    // Coordinates follow the element itself: one unit = its height, so the pattern fits each
+    // button (and runs along the seek bar), and [seed] gives each element its own patch.
+    float2 p = xy / size.y * detail + seed;
+    // A slow drift along the element plus a gentle sway: no looping, no sliding back and forth.
+    float2 drift = float2(time * 0.06, 0.35 * sin(time * 0.045));
+    float2 q = float2(snoise(p * 0.6 + drift), snoise(p * 0.6 + float2(4.1, 2.7) - drift));
+    float v = snoise(p + warp * q + float2(-time * 0.035, time * 0.02));
+    v += fine * snoise(p * 2.3 + q + float2(time * 0.05, 0.0));
+    v = clamp(0.5 + 0.5 * v / (1.0 + fine), 0.0, 1.0);
     float3 col = float3(c0.rgb);
     col = mix(col, float3(c1.rgb), smoothstep(cuts.x - soft, cuts.x + soft, v) * step(1.5, count));
     col = mix(col, float3(c2.rgb), smoothstep(cuts.y - soft, cuts.y + soft, v) * step(2.5, count));
@@ -420,8 +428,11 @@ class NoiseBrush {
             .getOrNull() else null
     val brush: Brush? = shader?.let { androidx.compose.ui.graphics.ShaderBrush(it) }
 
-    /** Sets this frame's colours, position and opacity. Returns false if the field isn't available. */
-    fun update(theme: SongTheme, colors: List<Color>, origin: Offset, alpha: Float, scalePx: Float = 220f): Boolean {
+    /**
+     * Sets this frame's colours and opacity for an element of [w]×[h] pixels. [seed] picks this
+     * element's own patch of pattern. Returns false if the field isn't available.
+     */
+    fun update(theme: SongTheme, colors: List<Color>, w: Float, h: Float, seed: Offset, alpha: Float): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 33) return false
         val sh = shader as? android.graphics.RuntimeShader ?: return false
         val n = colors.size.coerceIn(1, 5)
@@ -430,12 +441,17 @@ class NoiseBrush {
         val cuts = FloatArray(4) { 2f }
         var acc = 0f
         for (i in 0 until n - 1) { acc += w0[i] / total; cuts[i] = acc }
-        sh.setFloatUniform("origin", origin.x, origin.y)
+        // Calm, Medium or Busy (Settings): how big the shapes are, how much they bend, and fine detail.
+        val (detail, warp, fine) = when (Hub.themeDetail) { 2 -> Triple(1.35f, 1.5f, 0.35f); 1 -> Triple(0.9f, 1.0f, 0.18f); else -> Triple(0.6f, 0.6f, 0f) }
+        sh.setFloatUniform("size", w.coerceAtLeast(1f), h.coerceAtLeast(1f))
+        sh.setFloatUniform("seed", seed.x, seed.y)
         sh.setFloatUniform("time", theme.time.value)
-        sh.setFloatUniform("scale", scalePx)
+        sh.setFloatUniform("detail", detail)
+        sh.setFloatUniform("warp", warp)
+        sh.setFloatUniform("fine", fine)
         sh.setFloatUniform("count", n.toFloat())
         sh.setFloatUniform("cuts", cuts[0], cuts[1], cuts[2], cuts[3])
-        sh.setFloatUniform("soft", 0.045f)
+        sh.setFloatUniform("soft", if (Hub.themeDetail == 2) 0.06f else 0.12f)
         sh.setFloatUniform("alpha", alpha.coerceIn(0f, 1f))
         for (i in 0 until 5) {
             val c = colors[minOf(i, n - 1)]
@@ -478,7 +494,7 @@ fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 1
             val cols = theme.fill(inv)
             val origin = Offset(o[0], o[1])
             val b = field.brush
-            if (b != null && field.update(theme, cols, origin, 1f)) {
+            if (b != null && field.update(theme, cols, size.width, size.height, Offset(o[0] / 97f, o[1] / 113f), 1f)) {
                 drawRoundRect(b, cornerRadius = CornerRadius(r))
             } else {
                 drawRoundRect(theme.brush(cols, origin), cornerRadius = CornerRadius(r))
@@ -505,7 +521,7 @@ fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 1
             val cols = theme.wash(inv)
             val origin = Offset(o[0], o[1])
             val b = field.brush
-            if (b != null && field.update(theme, cols, origin, alpha)) {
+            if (b != null && field.update(theme, cols, size.width, size.height, Offset(o[0] / 97f, o[1] / 113f), alpha)) {
                 drawRoundRect(b, cornerRadius = CornerRadius(r))
             } else {
                 drawRoundRect(theme.brush(cols.map { it.copy(alpha = alpha) }, origin), cornerRadius = CornerRadius(r))

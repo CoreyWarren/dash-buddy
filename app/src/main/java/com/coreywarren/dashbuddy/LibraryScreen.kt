@@ -763,6 +763,13 @@ private fun ThemeSettings() {
             Stepper("${Hub.seekStrength}%", onMinus = { Hub.seekStrength = (Hub.seekStrength - 25).coerceAtLeast(25); save() },
                 onPlus = { Hub.seekStrength = (Hub.seekStrength + 25).coerceAtMost(500); save() })
 
+            SectionLabel("Pattern", Modifier.padding(top = 10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Calm", 1 to "Medium", 2 to "Busy").forEach { (v, label) ->
+                    Chip(label, Hub.themeDetail == v, Modifier.weight(1f)) { Hub.themeDetail = v; save() }
+                }
+            }
+
             SectionLabel("Movement", Modifier.padding(top = 10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0 to "Still", 1 to "Slow", 2 to "Normal", 3 to "Fast").forEach { (v, label) ->
