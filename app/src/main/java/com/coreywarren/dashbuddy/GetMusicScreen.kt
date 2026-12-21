@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -244,6 +246,7 @@ fun GetMusicScreen() {
 
                 if (YtImport.jobs.isNotEmpty()) item { Downloads() }
 
+
                 if (YtImport.hits.isNotEmpty()) {
                     item { SectionLabel("Results") }
                     items(YtImport.hits, key = { it.url }) { h ->
@@ -271,42 +274,59 @@ fun GetMusicScreen() {
     }
 }
 
-/** The download queue: overall progress plus each album or playlist added. */
+/** The download queue: what's downloading now, and a folded list of finished albums. */
 @Composable
 private fun Downloads() {
-    val total = YtImport.state.size
-    val done = YtImport.finished
-    val active = YtImport.downloading
-    val failed = YtImport.state.values.count { it == ItemState.Failed }
-    Panel(if (active) Pal.Red else Pal.Green) {
-        Cond(if (active) "Downloading · $done of $total" else "Downloads done · $done of $total", 21.sp, color = Pal.Ink)
-        if (failed > 0) Body("$failed failed. Open the album and tap Download to try them again.", 14.sp, color = Pal.RedInk)
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = {
-                if (total == 0) 0f
-                else (done + YtImport.state.filter { it.value == ItemState.Downloading }.keys.sumOf { (YtImport.progress[it] ?: 0f).toDouble() }.toFloat()) / total
-            },
-            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-            color = if (active) Pal.Red else Pal.Green, trackColor = Pal.Line,
-        )
-        YtImport.state.filter { it.value == ItemState.Downloading }.keys.forEach { id ->
-            Body("↓ ${YtImport.titles[id].orEmpty()}", 14.sp, Modifier.padding(top = 6.dp), color = Pal.Ink, maxLines = 1)
-        }
-        Spacer(Modifier.height(10.dp))
-        YtImport.jobs.forEach { j ->
-            val d = j.ids.count { YtImport.state[it] in setOf(ItemState.Done, ItemState.Had, ItemState.Failed) }
-            StripeRow(
-                if (d == j.ids.size) Pal.Green else Pal.Red, j.collection.title.ifBlank { j.folder },
-                "$d of ${j.ids.size} · ${j.folder}",
-                onClick = { YtImport.skip.clear(); YtImport.folderName = j.folder; YtImport.view = j.collection },
-                leading = { if (j.collection.cover.isNotBlank()) NetThumb(j.collection.cover, 48.dp) },
+    var showDone by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val active = YtImport.activeJobs
+    val done = YtImport.finishedJobs
+    if (active.isNotEmpty()) {
+        val total = YtImport.activeTotal
+        val finished = YtImport.finished
+        Panel(Pal.Red) {
+            Cond("Downloading · $finished of $total", 21.sp, color = Pal.Ink)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = {
+                    if (total == 0) 0f
+                    else (finished + YtImport.state.filter { it.value == ItemState.Downloading }.keys
+                        .sumOf { (YtImport.progress[it] ?: 0f).toDouble() }.toFloat()) / total
+                },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
+                color = Pal.Red, trackColor = Pal.Line,
             )
-        }
-        if (active) {
+            YtImport.state.filter { it.value == ItemState.Downloading }.keys.forEach { id ->
+                Body("↓ ${YtImport.titles[id].orEmpty()}", 14.sp, Modifier.padding(top = 6.dp), color = Pal.Ink, maxLines = 1)
+            }
+            Spacer(Modifier.height(10.dp))
+            active.forEach { j -> JobRow(j, faded = false) }
             DButton({ YtImport.stop() }, Modifier.fillMaxWidth(), minHeight = 48.dp) { Cond("Stop all", 18.sp) }
         }
     }
+    if (done.isNotEmpty()) {
+        DButton(
+            { showDone = !showDone }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            bg = Pal.White, fg = Pal.Dim, border = Pal.Line, minHeight = 44.dp,
+        ) {
+            Ic(if (showDone) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, 22.dp)
+            Cond("Finished · ${done.size}", 17.sp)
+        }
+        if (showDone) done.forEach { j -> JobRow(j, faded = true) }
+    }
+}
+
+@Composable
+private fun JobRow(j: YtJob, faded: Boolean) {
+    val d = j.ids.count { YtImport.state[it] in setOf(ItemState.Done, ItemState.Had, ItemState.Failed) }
+    val failed = j.ids.count { YtImport.state[it] == ItemState.Failed }
+    StripeRow(
+        if (faded) (if (failed > 0) Pal.Red else Pal.Line) else Pal.Red,
+        j.collection.title.ifBlank { j.folder },
+        (if (faded) "${j.ids.size - failed} added" + (if (failed > 0) " · $failed failed" else "") else "$d of ${j.ids.size}") + " · ${j.folder}",
+        onClick = { YtImport.skip.clear(); YtImport.folderName = j.folder; YtImport.view = j.collection },
+        tint = if (faded) Pal.Card else Pal.White,
+        leading = { if (j.collection.cover.isNotBlank()) NetThumb(j.collection.cover, 48.dp) },
+    )
 }
 
 @Composable

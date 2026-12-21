@@ -65,6 +65,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep a report of any crash, shown in Settings, so problems can be traced.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                java.io.File(filesDir, "crash.txt").writeText(
+                    java.util.Date().toString() + " · Dash Buddy " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() +
+                        "\n" + android.util.Log.getStackTraceString(e)
+                )
+            }
+            previous?.uncaughtException(t, e)
+        }
         val white = android.graphics.Color.WHITE
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(white, white),
@@ -170,7 +181,7 @@ fun rememberPState(c: MediaController?): PState {
     return s
 }
 
-enum class Tab { Library, Now, Get, Inbox }
+enum class Tab { Library, Now, Get }
 
 @Composable
 fun App(c: MediaController?) {
@@ -187,11 +198,10 @@ fun App(c: MediaController?) {
                     Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
                     Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
                     Tab.Get -> GetMusicScreen()
-                    Tab.Inbox -> InboxScreen()
                 }
             }
         }
-        if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { tab = Tab.Now }
+        if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
         if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
     }
     BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) { tab = Tab.Library }
@@ -237,10 +247,9 @@ fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
         val dl = YtImport.downloading
         NavItem(
             Icons.Filled.Download,
-            if (dl) "${YtImport.finished}/${YtImport.state.size}" else "Get music",
+            if (dl) "${YtImport.finished}/${YtImport.activeTotal}" else "Get music",
             tab == Tab.Get, Modifier.weight(1f),
         ) { onSelect(Tab.Get) }
-        NavItem(Icons.Filled.Inbox, "Inbox", tab == Tab.Inbox, Modifier.weight(1f)) { onSelect(Tab.Inbox) }
     }
 }
 
@@ -259,22 +268,3 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifie
         Cond(label, 15.sp, color = color)
     }
 }
-
-@Composable
-fun InboxScreen() {
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Inbox")
-        Column(Modifier.padding(16.dp)) {
-            Panel(Pal.Amber) {
-                Cond("Coming in the next update", 22.sp, color = Pal.Ink)
-                Spacer(Modifier.height(6.dp))
-                Body(
-                    "New songs you download will show up here. You'll tag them as an album, a playlist " +
-                        "or loose tracks, then move them into your music folder in one step.",
-                    16.sp,
-                )
-            }
-        }
-    }
-}
-

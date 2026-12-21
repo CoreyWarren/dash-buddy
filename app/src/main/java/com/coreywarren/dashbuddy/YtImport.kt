@@ -92,8 +92,16 @@ object YtImport {
     @Volatile private var jsOk = true
     private var lastNote = 0L
 
+    private fun pending(id: String) = state[id] == ItemState.Queued || state[id] == ItemState.Downloading
+    fun isActive(j: YtJob) = j.ids.any { pending(it) }
+    val activeJobs: List<YtJob> get() = jobs.filter { isActive(it) }
+    val finishedJobs: List<YtJob> get() = jobs.filter { !isActive(it) }
+    private val activeIds: Set<String> get() = activeJobs.flatMap { it.ids }.toSet()
     val downloading: Boolean get() = state.values.any { it == ItemState.Queued || it == ItemState.Downloading }
-    val finished: Int get() = state.values.count { it == ItemState.Done || it == ItemState.Had || it == ItemState.Failed }
+    /** Totals for what's downloading now (finished albums don't count). */
+    val activeTotal: Int get() = activeIds.size
+    val finished: Int get() = activeIds.count { !pending(it) && state[it] != null }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun extractUrl(text: String): String? = Regex("""https?://\S+""").find(text)?.value
 
@@ -287,7 +295,6 @@ object YtImport {
         val picks = c.entries.filter { skip[it.id] != true && state[it.id].let { s -> s == null || s == ItemState.Failed } }
         if (picks.isEmpty()) return
         val app = ctx.applicationContext
-        if (!downloading) { state.clear(); progress.clear(); jobs.clear() }
         stopAll = false
         jobs.add(0, YtJob(c, folder, picks.map { it.id }))
         synchronized(lock) {
@@ -321,6 +328,7 @@ object YtImport {
                 val (e, folder) = next
                 ui { state[e.id] = ItemState.Downloading; progress[e.id] = 0f }
                 note(app)
+                var lastP = 0L
                 val dir = File(app.cacheDir, "yt/${e.id}").apply { deleteRecursively(); mkdirs() }
                 synchronized(lock) { activePids.add(pid) }
                 val result = try {
@@ -338,8 +346,14 @@ object YtImport {
                             addOption("-o", dir.path + "/%(title).150B [%(id)s].%(ext)s")
                         }
                     }, pid) { p, _, _ ->
-                        progress[e.id] = (p / 100f).coerceIn(0f, 1f)
-                        note(app)
+                        // Progress is shown on screen; update it on the main thread a few times a second.
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastP >= 250) {
+                            lastP = now
+                            val v = (p / 100f).coerceIn(0f, 1f)
+                            main.post { progress[e.id] = v }
+                            note(app)
+                        }
                     }
                     val audio = dir.listFiles()?.filter {
                         it.isFile && it.length() > 0 && it.extension.lowercase() in setOf("m4a", "mp3", "opus", "ogg", "webm", "aac", "flac")
@@ -445,7 +459,7 @@ object YtImport {
             ctx, 1, Intent(ctx, MainActivity::class.java).putExtra("openImport", true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val total = state.size
+        val total = activeTotal
         val done = finished
         val now = state.filter { it.value == ItemState.Downloading }.keys.mapNotNull { titles[it] }
         return NotificationCompat.Builder(ctx, CHANNEL)

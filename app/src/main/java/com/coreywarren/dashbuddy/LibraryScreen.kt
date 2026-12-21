@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -74,6 +76,10 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
 
     var section by rememberSaveable { mutableStateOf("songs") }
     var sort by rememberSaveable { mutableStateOf("az") }
+    var sortAlbums by rememberSaveable { mutableStateOf("az") }
+    var sortArtists by rememberSaveable { mutableStateOf("az") }
+    var tidyOpen by rememberSaveable { mutableStateOf(false) }
+    var lastFix by remember { mutableStateOf<LastFix?>(null) }
     var needsOnly by rememberSaveable { mutableStateOf(false) }
     var editUri by rememberSaveable { mutableStateOf<String?>(null) }
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -90,9 +96,20 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         when (sort) {
             "played" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.secs ?: 0L }.thenBy { it.title.lowercase() })
             "added" -> base.sortedByDescending { it.modified }
+            "artist" -> base.sortedWith(compareBy<Track>({ it.shownArtist.lowercase() }, { it.title.lowercase() }))
             "recent" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.last ?: 0L }.thenBy { it.title.lowercase() })
             else -> base.sortedBy { it.title.lowercase() }
         }
+    }
+    val sortedAlbums = remember(albums, sortAlbums) {
+        when (sortAlbums) {
+            "artist" -> albums
+            "added" -> albums.sortedByDescending { a -> a.tracks.maxOf { it.modified } }
+            else -> albums.sortedBy { it.title.lowercase() }
+        }
+    }
+    val sortedArtists = remember(artists, sortArtists) {
+        if (sortArtists == "count") artists.sortedByDescending { it.second.size } else artists
     }
     val needCount = remember(tracks) { tracks.count { Library.needsCredits(it) } }
     val rawTitles = remember(Library.rawTracks) { Library.rawTracks.associate { it.uri to it.title } }
@@ -203,14 +220,50 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         SectionTab("Albums", section == "albums", Pal.Blue, Pal.BlueTint, Pal.BlueInk, Modifier.weight(1f)) { section = "albums" }
                         SectionTab("Artists", section == "artists", Pal.Green, Pal.GreenTint, Pal.GreenInk, Modifier.weight(1f)) { section = "artists" }
                     }
-                    Body(
-                        Library.folderName().let { if (it.isNotBlank()) "$it · " else "" } + Library.status,
-                        14.sp, Modifier.padding(vertical = 8.dp), maxLines = 1,
-                    )
                     val emptyLib = tracks.isEmpty() && !Library.scanning
                     views.SaveableStateProvider("list:$section") {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        if (showAdd || emptyLib || Library.importing) item {
+                        item {
+                            Spacer(Modifier.height(10.dp))
+                            // Sorting for whichever list is showing.
+                            val options = when (section) {
+                                "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "added" to "Newest")
+                                "artists" -> listOf("az" to "A–Z", "count" to "Most songs")
+                                else -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
+                            }
+                            val current = when (section) { "albums" -> sortAlbums; "artists" -> sortArtists; else -> sort }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                options.forEach { (k, label) ->
+                                    Chip(label, current == k) {
+                                        when (section) { "albums" -> sortAlbums = k; "artists" -> sortArtists = k; else -> sort = k }
+                                    }
+                                }
+                            }
+                            Body(
+                                Library.folderName().let { if (it.isNotBlank()) "$it · " else "" } + Library.status +
+                                    if (Library.importing) " · ${Library.importStatus}" else "",
+                                13.sp, Modifier.padding(top = 6.dp, bottom = 6.dp), maxLines = 1,
+                            )
+                            lastFix?.let { f ->
+                                Panel(Pal.Violet) {
+                                    Body(f.text, 15.sp, color = Pal.Ink, maxLines = 2)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        DButton({
+                                            if (f.asAlbum) {
+                                                albums.firstOrNull { it.title == f.name }?.let { openAlbum = it.key }
+                                            } else openArtist = f.name
+                                            lastFix = null
+                                        }, Modifier.weight(1f), minHeight = 44.dp) { Cond("Show", 17.sp) }
+                                        DButton({
+                                            Credits.undoLast(); Library.refreshCredits(); Library.unignoreName(ctx, f.name); lastFix = null
+                                        }, Modifier.weight(1f), minHeight = 44.dp) { Cond("Undo", 17.sp) }
+                                        DButton({ lastFix = null }, Modifier.weight(1f), minHeight = 44.dp) { Cond("OK", 17.sp) }
+                                    }
+                                }
+                            }
+                        }
+                        if (showAdd || emptyLib) item {
                             AddMusicPanel(
                                 onSongs = { pickSongs.launch(arrayOf("audio/*", "application/ogg", "application/octet-stream")) },
                                 onFolder = { pickFolder.launch(null) },
@@ -218,21 +271,25 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             )
                         }
                         when (section) {
-                            "albums" -> items(albums, key = { it.key }) { al ->
+                            "albums" -> items(sortedAlbums, key = { it.key }) { al ->
                                 StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key }, leading = { Thumb(al.tracks.first()) })
                             }
-                            "artists" -> items(artists, key = { it.first }) { (name, list) ->
+                            "artists" -> items(sortedArtists, key = { it.first }) { (name, list) ->
                                 StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name })
                             }
                             else -> {
-                                item {
-                                    SongsTools(
-                                        sort = sort, onSort = { sort = it },
+                                if (needCount > 0 || suggestions.isNotEmpty()) item {
+                                    TidyUp(
+                                        open = tidyOpen, onToggle = { tidyOpen = !tidyOpen },
                                         needsOnly = needsOnly, needCount = needCount, onNeeds = { needsOnly = !needsOnly },
                                         onFixNext = { songs.firstOrNull { Library.needsCredits(it) }?.uri?.let { editUri = it } },
                                         suggestions = suggestions, openName = openName, onOpenName = { openName = if (openName == it) null else it },
                                         onIgnore = { Library.ignoreName(ctx, it); openName = null },
                                         onPlayGroup = { uris -> val l = tracks.filter { it.uri in uris }; Library.play(c, l, 0); onOpenNow() },
+                                        onApplied = { name, asAlbum, text ->
+                                            Library.ignoreName(ctx, name); openName = null
+                                            lastFix = LastFix(name, asAlbum, text)
+                                        },
                                     )
                                 }
                                 itemsIndexed(songs, key = { _, t -> t.uri }) { i, t ->
@@ -263,6 +320,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         }
     }
 }
+
+/** A bulk credit change from a noticed name, so it can be shown or undone. */
+private data class LastFix(val name: String, val asAlbum: Boolean, val text: String)
 
 @Composable
 private fun SectionTab(label: String, selected: Boolean, edge: Color, tint: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) {
@@ -359,12 +419,12 @@ private fun minutesText(secs: Long): String = when {
     else -> "${secs / 3600} h ${(secs % 3600) / 60} min"
 }
 
-/** Sorting, the "needs credits" filter, and names noticed in titles. */
+/** Tidy up (collapsed by default): songs without an artist, and names noticed in titles. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SongsTools(
-    sort: String,
-    onSort: (String) -> Unit,
+private fun TidyUp(
+    open: Boolean,
+    onToggle: () -> Unit,
     needsOnly: Boolean,
     needCount: Int,
     onNeeds: () -> Unit,
@@ -374,13 +434,21 @@ private fun SongsTools(
     onOpenName: (String) -> Unit,
     onIgnore: (String) -> Unit,
     onPlayGroup: (List<String>) -> Unit,
+    onApplied: (name: String, asAlbum: Boolean, text: String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("az" to "A–Z", "played" to "Most played", "recent" to "Last played", "added" to "Newest").forEach { (k, label) ->
-                Chip(label, sort == k) { onSort(k) }
-            }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        val parts = listOfNotNull(
+            if (needCount > 0) "$needCount without artist" else null,
+            if (suggestions.isNotEmpty()) "${suggestions.size} names" else null,
+        )
+        DButton(
+            onToggle, Modifier.fillMaxWidth(),
+            bg = if (open) Pal.Card else Pal.White, border = if (open) Pal.Border else Pal.Line, minHeight = 44.dp,
+        ) {
+            Ic(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, 22.dp)
+            Cond("Tidy up · " + parts.joinToString(" · "), 17.sp)
         }
+        if (!open) return@Column
         if (needCount > 0) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -388,7 +456,7 @@ private fun SongsTools(
                     onNeeds, Modifier.weight(1f),
                     bg = if (needsOnly) Pal.Amber else Pal.White, fg = if (needsOnly) Pal.White else Pal.Ink,
                     border = Pal.Amber, minHeight = 48.dp,
-                ) { Cond("No artist yet: $needCount", 17.sp) }
+                ) { Cond(if (needsOnly) "Showing $needCount" else "Show only these", 17.sp) }
                 DButton(onFixNext, Modifier.weight(1f), minHeight = 48.dp) {
                     Ic(Icons.Filled.Edit, 20.dp); Cond("Fix the next one", 17.sp)
                 }
@@ -398,10 +466,10 @@ private fun SongsTools(
             SectionLabel("Names in your titles")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 suggestions.forEach { sg ->
-                    val open = openName == sg.name
+                    val on = openName == sg.name
                     DButton(
                         { onOpenName(sg.name) },
-                        bg = if (open) Pal.Violet else Pal.White, fg = if (open) Pal.White else Pal.VioletInk,
+                        bg = if (on) Pal.Violet else Pal.White, fg = if (on) Pal.White else Pal.VioletInk,
                         border = Pal.Violet, minHeight = 44.dp,
                     ) { Cond("${sg.name} · ${sg.uris.size}", 17.sp) }
                 }
@@ -409,18 +477,21 @@ private fun SongsTools(
             val sg = suggestions.firstOrNull { it.name == openName }
             if (sg != null) {
                 Spacer(Modifier.height(10.dp))
-                SuggestionPanel(sg, onIgnore = { onIgnore(sg.name) }, onPlay = { onPlayGroup(sg.uris) })
+                SuggestionPanel(sg, onIgnore = { onIgnore(sg.name) }, onPlay = { onPlayGroup(sg.uris) }, onApplied = onApplied)
             }
         }
-        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
-private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> Unit) {
+private fun SuggestionPanel(
+    sg: Suggestion,
+    onIgnore: () -> Unit,
+    onPlay: () -> Unit,
+    onApplied: (name: String, asAlbum: Boolean, text: String) -> Unit,
+) {
     val byUri = Library.tracks.associateBy { it.uri }
     val songs = sg.uris.mapNotNull { byUri[it] }
-    var done by remember(sg.name) { mutableStateOf("") }
     Panel(Pal.Violet) {
         Cond("${sg.name} · ${songs.size} songs", 21.sp, color = Pal.VioletInk, maxLines = 2)
         Spacer(Modifier.height(6.dp))
@@ -436,9 +507,9 @@ private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> 
                     t.uri to Credit(newTitle, sg.name, raw.album)
                 })
                 Library.refreshCredits()
-                done = "Set ${sg.name} as the artist for ${without.size} songs."
+                onApplied(sg.name, false, "${sg.name} is now the artist of ${without.size} songs.")
             }, Modifier.fillMaxWidth(), bg = Pal.Violet, fg = Pal.White, border = Pal.Violet) {
-                Cond("Artist for the ${without.size} without one", 18.sp)
+                Cond("Set as artist (${without.size} songs)", 18.sp)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -449,20 +520,12 @@ private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> 
                     t.uri to Credit(t.title, artist, sg.name)
                 })
                 Library.refreshCredits()
-                done = "Set ${sg.name} as the album for ${songs.size} songs."
-            }, Modifier.weight(1f)) { Cond("Make it the album", 17.sp) }
+                onApplied(sg.name, true, "Grouped ${songs.size} songs into the album ${sg.name}.")
+            }, Modifier.weight(1f)) { Cond("Group as an album", 17.sp) }
             DButton(onPlay, Modifier.weight(1f)) { Ic(Icons.Filled.PlayArrow, 22.dp); Cond("Play these", 17.sp) }
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (Credits.canUndo() && done.isNotEmpty()) {
-                DButton({ Credits.undoLast(); Library.refreshCredits(); done = "Undone." }, Modifier.weight(1f), minHeight = 48.dp) {
-                    Cond("Undo", 17.sp)
-                }
-            }
-            DButton(onIgnore, Modifier.weight(1f), minHeight = 48.dp) { Cond("Not a name, ignore", 17.sp) }
-        }
-        if (done.isNotEmpty()) Body(done, 14.sp, Modifier.padding(top = 8.dp), color = Pal.Ink)
+        DButton(onIgnore, Modifier.fillMaxWidth(), minHeight = 48.dp) { Cond("Not a name, hide it", 17.sp) }
     }
 }
 
@@ -501,6 +564,20 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     Cond("Seek bar", 21.sp, color = Pal.Ink)
                     Spacer(Modifier.height(6.dp))
                     Chip("Vibrate on speed change", Hub.vibrate, Modifier.fillMaxWidth()) { Hub.vibrate = !Hub.vibrate; Hub.save(ctx) }
+                }
+                // Last crash, if any, so it can be sent for fixing.
+                val crashFile = java.io.File(ctx.filesDir, "crash.txt")
+                var crash by remember { mutableStateOf(if (crashFile.exists()) crashFile.readText() else "") }
+                if (crash.isNotBlank()) {
+                    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Panel(Pal.Red) {
+                        Cond("Last crash report", 21.sp, color = Pal.RedInk)
+                        Body(crash.lines().take(6).joinToString("\n"), 12.sp, Modifier.padding(vertical = 6.dp), color = Pal.Ink)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(crash)) }, Modifier.weight(1f), minHeight = 44.dp) { Cond("Copy report", 17.sp) }
+                            DButton({ crashFile.delete(); crash = "" }, Modifier.weight(1f), minHeight = 44.dp) { Cond("Clear", 17.sp) }
+                        }
+                    }
                 }
                 Body("Dash Buddy $version", 13.sp, Modifier.padding(top = 8.dp, bottom = 24.dp))
             }

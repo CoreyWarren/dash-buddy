@@ -4,7 +4,7 @@ Ideas we've agreed are worth building, roughly in order.
 
 ## Next up
 0. **YouTube Music import** first version shipped in 0.1.8; next: square-cropped covers, cover previews in the list.
-1. **Inbox** – watch Download (and Seal's download folder) for new songs; tag them as an album, playlist or loose tracks, then copy or move them into the library in one step.
+1. **Get music: new files** – the Inbox idea now lives in Get music: show new songs in Download, tag them and move them into the library in one step.
 2. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC and WAV tags so other players see them (credits are app-only for now).
 3. **Queue** – like YouTube Music's, but cleaner: "Play next" stacks in order (each new Play next goes after the earlier ones, not in front of them), plus "Add to queue", drag to reorder, swipe to remove.
 4. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "make a playlist from these" on noticed names.
@@ -30,6 +30,7 @@ Ideas we've agreed are worth building, roughly in order.
 - 0.1.4 Back from Now Playing returns to the same album and scroll position
 - 0.1.5 Songs first, sorting and play counts, credits editor with drag and drop, noticed names
 - 0.1.6 Cover thumbnails in lists, artwork-corner setting, Settings screen
+- 0.1.13 Sorting for Songs, Albums and Artists; Tidy up folded away; noticed-name actions show where the songs went; finished downloads folded away; Inbox tab removed; crash reports in Settings
 - 0.1.12 Get music tab: YouTube Music search (albums, songs, playlists), album pages, a download queue (2 at a time) that keeps running while you browse, long-press a song to find its album
 - 0.1.10 Import screen checks Network permission and links to it
 - 0.1.9 QuickJS bundled for yt-dlp

@@ -174,6 +174,12 @@ object Library {
             .putString("ignoredNames", JSONArray(ignoredNames.toList()).toString()).apply()
     }
 
+    fun unignoreName(ctx: Context, name: String) {
+        ignoredNames = ignoredNames - name.lowercase()
+        ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit()
+            .putString("ignoredNames", JSONArray(ignoredNames.toList()).toString()).apply()
+    }
+
     /** Artist names already in the library, used to recognise them in messy titles. */
     fun knownArtists(): List<String> =
         tracks.map { it.groupArtist }.filter { it != "Unknown artist" }.distinct()
