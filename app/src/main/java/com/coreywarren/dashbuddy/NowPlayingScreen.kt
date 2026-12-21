@@ -130,30 +130,8 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         QueueScreen(c, s, onClose = { showQueue = false })
         return
     }
-    // Like YouTube Music: at the top of the page, a quick swipe down (or a long pull) goes back.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // Kept the same object for the whole screen: the page redraws many times a second while playing,
-    // and a fresh object each time forgot how far you had pulled (why 0.1.21's swipe never fired).
-    val back by androidx.compose.runtime.rememberUpdatedState(onBack)
-    val pullDown = remember {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    if (available.y > 0f) pulled += available.y
-                    else if (consumed.y < 0f || available.y < 0f) pulled = 0f
-                }
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val far = pulled > with(density) { 110.dp.toPx() }
-                val quick = pulled > with(density) { 8.dp.toPx() } && available.y > with(density) { 700.dp.toPx() }
-                pulled = 0f
-                if (far || quick) { back(); return available }
-                return Velocity.Zero
-            }
-        }
-    }
+    // Like YouTube Music: at the top of the page, swipe down anywhere to go back.
+    val pull = rememberPullDown()
 
     val dur = s.duration
     val pos = s.position
@@ -267,6 +245,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         }
 
         PrecisionSeekBar(
+            modifier = pull.exclude(),
             position = pos, duration = dur, a = Hub.a, b = Hub.b, rangeEnd = rangeEnd, vibrate = Hub.vibrate,
             onScrub = { c?.seekTo(it) },
             onRelease = { seek(it) },
@@ -411,7 +390,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     Cond(fmt(v, 3), 30.sp, color = ink)
                 }
                 padTier?.let { Body(TIER_NAME[it], 13.sp, color = Pal.Ink) }
-                ScrubPad(v, col, Hub.vibrate, onChange = { setMarker(isA, it) }, onTier = { padTier = it }, onEnd = { padTier = null })
+                ScrubPad(v, col, Hub.vibrate, modifier = pull.exclude(), onChange = { setMarker(isA, it) }, onTier = { padTier = it }, onEnd = { padTier = null })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DButton({ setMarker(isA, v - 100) }, Modifier.weight(1f)) { Cond("− 100 ms", 19.sp) }
                     DButton({ setMarker(isA, v + 100) }, Modifier.weight(1f)) { Cond("+ 100 ms", 19.sp) }
@@ -499,14 +478,20 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         if (art != null) IconBtn(Icons.Filled.AddPhotoAlternate, "Change artwork") { artPick.launch("image/*") }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val portraitScroll = rememberScrollState()
+    val landScroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxSize().pullDownToClose(
+            pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,
+        )
+    ) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 Artwork(
                     art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
                     modifier = Modifier.fillMaxHeight().padding(12.dp).aspectRatio(1f, matchHeightConstraintsFirst = true),
                 )
-                Column(Modifier.weight(1f).fillMaxHeight().nestedScroll(pullDown).verticalScroll(rememberScrollState()).padding(end = 16.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(landScroll).padding(end = 16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconBtn(Icons.Filled.KeyboardArrowDown, "Back to library", 32.dp, onBack)
                         Spacer(Modifier.weight(1f))
@@ -522,11 +507,11 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                 right = { changeArt() },
             )
             Box(Modifier.fillMaxSize()) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = SHEET_BAR).nestedScroll(pullDown)) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = SHEET_BAR)) {
                     // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
                     // About 350 dp is needed below the artwork for the title, seek bar and buttons.
                     val artSize = minOf(maxWidth - 32.dp, maxHeight - 366.dp).coerceAtLeast(160.dp)
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(portraitScroll).padding(horizontal = 16.dp)) {
                         Spacer(Modifier.height(12.dp))
                         Artwork(
                             art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },

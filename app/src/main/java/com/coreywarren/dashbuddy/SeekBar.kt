@@ -222,6 +222,7 @@ fun ScrubPad(
     onChange: (Long) -> Long,
     onTier: (Int) -> Unit,
     onEnd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     val valueNow by rememberUpdatedState(value)
@@ -232,7 +233,7 @@ fun ScrubPad(
     val windowMs = 4000f
 
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
             .height(110.dp)
