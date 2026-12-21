@@ -39,6 +39,7 @@ import java.io.File
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -330,9 +331,18 @@ fun rememberSongTheme(stored: List<Int>?): SongTheme? {
         }
     }
     val loud = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Hub.themeLoudBoost, base != null) {
+    LaunchedEffect(Hub.themeLoudBoost, Hub.pulseMode, base != null) {
         if (Hub.themeLoudBoost == 0 || base == null) { loud.floatValue = 0f; return@LaunchedEffect }
-        while (true) withFrameNanos { loud.floatValue = loud.floatValue * 0.6f + Loudness.level * 0.4f }
+        while (true) withFrameNanos {
+            val now = Loudness.level
+            if (Hub.pulseMode == 0) {
+                // Beats: snap up on a hit, fade after it, and give the colour field a little shove.
+                if (now > loud.floatValue + 0.25f) time.floatValue += 0.35f * now * (Hub.themeLoudBoost / 100f).coerceAtMost(2f)
+                loud.floatValue = max(now, loud.floatValue * 0.86f)
+            } else {
+                loud.floatValue = loud.floatValue * 0.6f + now * 0.4f
+            }
+        }
     }
     return if (base == null) null else SongTheme(cols, n, weights, time, loud)
 }
@@ -513,10 +523,19 @@ fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 1
 object LoudnessSink : androidx.media3.exoplayer.audio.TeeAudioProcessor.AudioBufferSink {
     private var encoding = androidx.media3.common.C.ENCODING_PCM_16BIT
 
-    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) { this.encoding = encoding }
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+        this.encoding = encoding
+        Rhythm.configure(sampleRateHz, channelCount, encoding)
+    }
 
     override fun handleBuffer(buffer: java.nio.ByteBuffer) {
         if (Hub.themeLoudBoost == 0) return
+        // Beat mode: the rhythm tracker decides how strong each moment is.
+        if (Hub.pulseMode == 0) {
+            Rhythm.feed(buffer)
+            Loudness.level = Rhythm.pulse
+            return
+        }
         val b = buffer.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN)
         var sum = 0.0
         var n = 0

@@ -157,7 +157,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) { Stats.saveIfDirty(); Resume.save(this@PlaybackService, player); Loudness.level = 0f }
+                if (!isPlaying) { Stats.saveIfDirty(); Resume.save(this@PlaybackService, player); Loudness.level = 0f; Rhythm.pulse = 0f }
                 scheduleHistory()
             }
 

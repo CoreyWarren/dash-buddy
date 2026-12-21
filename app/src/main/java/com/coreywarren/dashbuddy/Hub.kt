@@ -60,6 +60,8 @@ object Hub {
     var playShadow by mutableStateOf(true)
     /** How much louder parts of the music strengthen the colours, in percent (0 = off). */
     var themeLoudBoost by mutableIntStateOf(0)
+    /** What the pulse follows: 0 = the beat (rhythm tracker), 1 = plain loudness. */
+    var pulseMode by mutableIntStateOf(0)
     fun barColorValue() = when (barColor) { 1 -> Pal.Red; 2 -> Pal.Ink; 3 -> Pal.Green; else -> Pal.Blue }
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
@@ -131,6 +133,7 @@ object Hub {
         themeInvertPress = p.getBoolean("themeInvertPress", true)
         playShadow = p.getBoolean("playShadow", true)
         themeLoudBoost = p.getInt("themeLoudBoost", 0)
+        pulseMode = p.getInt("pulseMode", 0)
     }
 
     fun save(ctx: Context) {
@@ -152,6 +155,7 @@ object Hub {
             .putBoolean("themeInvertPress", themeInvertPress)
             .putBoolean("playShadow", playShadow)
             .putInt("themeLoudBoost", themeLoudBoost)
+            .putInt("pulseMode", pulseMode)
             .apply()
     }
 }

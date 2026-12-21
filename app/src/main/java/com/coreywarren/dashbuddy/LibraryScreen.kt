@@ -771,11 +771,32 @@ private fun ThemeSettings() {
             }
 
             SectionLabel("Pulse with the music", Modifier.padding(top = 10.dp))
-            Body("Louder moments make the colours stronger by up to this much.", 14.sp)
-            Spacer(Modifier.height(4.dp))
             Stepper(if (Hub.themeLoudBoost == 0) "Off" else "+${Hub.themeLoudBoost}%",
                 onMinus = { Hub.themeLoudBoost = (Hub.themeLoudBoost - 25).coerceAtLeast(0); save() },
                 onPlus = { Hub.themeLoudBoost = (Hub.themeLoudBoost + 25).coerceAtMost(300); save() })
+            if (Hub.themeLoudBoost > 0) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Follow the beat", Hub.pulseMode == 0, Modifier.weight(1f)) { Hub.pulseMode = 0; save() }
+                    Chip("Follow loudness", Hub.pulseMode == 1, Modifier.weight(1f)) { Hub.pulseMode = 1; save() }
+                }
+                if (Hub.pulseMode == 0) {
+                    // What the beat tracker hears right now.
+                    var readout by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            val b = Rhythm.bpm; val c = Rhythm.confidence
+                            readout = when {
+                                b > 0f && c > 0.35f -> "Hearing: about ${b.toInt()} BPM, steady beat"
+                                b > 0f -> "Hearing: maybe ${b.toInt()} BPM, loose rhythm, following the music's activity"
+                                else -> "Play a song to see what it hears"
+                            }
+                            kotlinx.coroutines.delay(500)
+                        }
+                    }
+                    Body(readout, 14.sp, Modifier.padding(top = 6.dp), color = Pal.Ink)
+                }
+            }
 
             SectionLabel("Extras", Modifier.padding(top = 10.dp))
             Chip("Icons only on Shuffle, Repeat, Queue, Playlist", Hub.hideButtonLabels, Modifier.fillMaxWidth()) { Hub.hideButtonLabels = !Hub.hideButtonLabels; save() }
