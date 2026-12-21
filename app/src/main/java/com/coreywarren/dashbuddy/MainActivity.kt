@@ -1,5 +1,17 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+
+import androidx.compose.foundation.layout.statusBars
+
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.layout.width
 
 import androidx.compose.ui.zIndex
@@ -277,7 +289,17 @@ fun App(c: MediaController?) {
     LaunchedEffect(tab) { if (tab != Tab.Now) prevTab = tab }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    Column(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
+    val glassNow = tab == Tab.Now && NowGlass.mode != GlassMode.None
+    Box(
+        Modifier.fillMaxSize().background(Pal.White)
+            .onGloballyPositioned { NowGlass.rootW = it.size.width.toFloat(); NowGlass.rootH = it.size.height.toFloat() }
+    ) {
+    // Glass: the status bar area shows the scene too.
+    if (glassNow) GlassScene(
+        Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+            .graphicsLayer { alpha = 1f - NowFade.fraction() }
+    )
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (c == null && PlayerLink.problem.isNotBlank()) {
             val act = androidx.compose.ui.platform.LocalContext.current as? MainActivity
             Column(Modifier.fillMaxWidth().background(Pal.White).padding(12.dp)) {
@@ -326,6 +348,11 @@ fun App(c: MediaController?) {
                 }
                 if (s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
             }
+            // Glass: the page background (blurred cover plus colour field), between the screen underneath and
+            // Now Playing; it fades as Now Playing is swiped away.
+            if (nowOpen && NowGlass.mode != GlassMode.None) GlassScene(
+                Modifier.fillMaxSize().zIndex(1.5f).graphicsLayer { alpha = 1f - NowFade.fraction() }
+            )
             // Now Playing sits on top of everything above the tabs, mini player included.
             if (nowOpen) androidx.compose.runtime.key(Tab.Now) {
                 Box(Modifier.fillMaxSize().zIndex(2f)) {
@@ -335,7 +362,7 @@ fun App(c: MediaController?) {
                 }
             }
         }
-        if (!(landscape && tab == Tab.Now)) BottomNav(tab, prevTab) { t ->
+        if (!(landscape && tab == Tab.Now)) BottomNav(tab, prevTab, glassNow) { t ->
             if (t == tab) when (t) {
                 // Tapping the tab you're on takes you to its top.
                 Tab.Library -> LibNav.topTick++
@@ -343,6 +370,7 @@ fun App(c: MediaController?) {
                 Tab.Get -> YtImport.view = null
             } else tab = t
         }
+    }
     }
     BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) {
         tab = if (tab == Tab.Now) prevTab else Tab.Library
@@ -424,7 +452,15 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
 }
 
 @Composable
-fun BottomNav(tab: Tab, prevTab: Tab, onSelect: (Tab) -> Unit) {
+fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
+  androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides (if (glass) NowGlass.mode else GlassMode.None)) {
+  Box {
+    // Glass: the tabs sit on a frosted strip of the same scene, fading to white as Now Playing is put away.
+    if (glass) {
+        GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["barFrost"].dp, refract = GlassSettings["barRefract"].dp)
+        Box(Modifier.matchParentSize().background(NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)))
+        Box(Modifier.matchParentSize().background(Pal.White.copy(alpha = NowFade.fraction())))
+    }
     // While Now Playing is being swiped away (or sliding in), the highlight moves smoothly
     // between Now playing and the screen underneath.
     val f = if (tab == Tab.Now) NowFade.fraction() else 0f
@@ -435,7 +471,7 @@ fun BottomNav(tab: Tab, prevTab: Tab, onSelect: (Tab) -> Unit) {
         else -> 0f
     }
     Row(
-        Modifier.fillMaxWidth().background(Pal.White)
+        Modifier.fillMaxWidth().background(if (glass) Color.Transparent else Pal.White)
             .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) },
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
@@ -448,12 +484,15 @@ fun BottomNav(tab: Tab, prevTab: Tab, onSelect: (Tab) -> Unit) {
             lit(Tab.Get), Modifier.weight(1f),
         ) { onSelect(Tab.Get) }
     }
+  }
+  }
 }
 
 @Composable
 private fun NavItem(icon: ImageVector, label: String, lit: Float, modifier: Modifier, onClick: () -> Unit) {
     // The selected tab is in full black; the others are faded. No coloured bar, so it can't be mistaken for song progress.
-    val color = androidx.compose.ui.graphics.lerp(Pal.Faint, Pal.Ink, lit)
+    val dark = LocalGlass.current == GlassMode.Dark
+    val color = androidx.compose.ui.graphics.lerp(if (dark) Color(0xFF9AA0A8) else Pal.Faint, if (dark) Color.White else Pal.Ink, lit)
     Column(
         modifier
             .heightIn(min = 64.dp)

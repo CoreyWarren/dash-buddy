@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.layout.width
+
 import androidx.compose.material.icons.filled.Search
 
 import androidx.activity.compose.BackHandler
@@ -747,6 +749,7 @@ private fun ThemeSettings() {
             Chip("Flat", Hub.npStyle == 0, Modifier.weight(1f)) { Hub.npStyle = 0; save() }
             Chip("Glass", Hub.npStyle == 1, Modifier.weight(1f)) { Hub.npStyle = 1; save() }
         }
+        if (Hub.npStyle == 1) GlassControls { save() }
         Spacer(Modifier.height(12.dp))
         Cond("Now Playing colours", 21.sp, color = Pal.Ink)
         Spacer(Modifier.height(6.dp))
@@ -834,4 +837,57 @@ private fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
         Cond(value, 22.sp, Modifier.weight(1.2f), color = Pal.Ink, align = androidx.compose.ui.text.style.TextAlign.Center)
         DButton(onPlus, Modifier.weight(1f), minHeight = 48.dp) { Cond("+", 24.sp) }
     }
+}
+
+
+/** Every adjustable part of the Glass look. */
+@Composable
+private fun GlassControls(save: () -> Unit) {
+    @Composable
+    fun Line(label: String, key: String, unit: String) {
+        val spec = GlassSettings.spec[key]!!
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Body(label, 15.sp, Modifier.weight(1f), color = Pal.Ink, maxLines = 2)
+            DButton({ GlassSettings.set(key, GlassSettings[key] - spec[3]); save() }, Modifier.width(48.dp), minHeight = 40.dp) { Cond("−", 20.sp) }
+            Cond("${GlassSettings[key]}$unit", 17.sp, Modifier.width(72.dp), color = Pal.Ink, align = androidx.compose.ui.text.style.TextAlign.Center)
+            DButton({ GlassSettings.set(key, GlassSettings[key] + spec[3]); save() }, Modifier.width(48.dp), minHeight = 40.dp) { Cond("+", 20.sp) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    SectionLabel("Background")
+    Line("Blur", "bgBlur", " dp")
+    Line("Cover showing", "bgCover", "%")
+    Line("Haze", "bgHaze", "%")
+    Line("Colour pattern", "bgPattern", "%")
+
+    SectionLabel("Buttons", Modifier.padding(top = 8.dp))
+    Line("Frost (extra blur)", "paneFrost", " dp")
+    Line("Tint", "paneTint", "%")
+    Line("Refraction (bending)", "paneRefract", " dp")
+    Line("Colour split at edges", "paneDisperse", "%")
+    Line("Reflection", "paneShine", "%")
+    Line("Edge light", "paneEdge", "%")
+    Body("How much colour pattern shows in the buttons follows \"Other buttons\" strength below.", 13.sp)
+
+    SectionLabel("Play button", Modifier.padding(top = 8.dp))
+    Line("Frost", "playFrost", " dp")
+    Line("Refraction", "playRefract", " dp")
+
+    SectionLabel("Up next bar and tabs", Modifier.padding(top = 8.dp))
+    Line("Frost", "barFrost", " dp")
+    Line("Tint", "barTint", "%")
+    Line("Refraction", "barRefract", " dp")
+
+    SectionLabel("Playhead", Modifier.padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Black", 1 to "White", 2 to "Cover", 3 to "Clear").forEach { (v, label) ->
+            Chip(label, GlassSettings["thumbStyle"] == v, Modifier.weight(1f)) { GlassSettings.set("thumbStyle", v); save() }
+        }
+    }
+    Line("Size", "thumbSize", "%")
+    Line("Shine", "thumbShine", "%")
+
+    Spacer(Modifier.height(6.dp))
+    DButton({ GlassSettings.reset(); save() }, Modifier.fillMaxWidth(), minHeight = 44.dp) { Cond("Reset glass settings", 17.sp) }
+    Spacer(Modifier.height(4.dp))
 }

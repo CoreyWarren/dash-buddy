@@ -140,6 +140,7 @@ object Hub {
         pulseMode = p.getInt("pulseMode", 0)
         themeDetail = p.getInt("themeDetail", 0)
         npStyle = p.getInt("npStyle", 0)
+        GlassSettings.load(p)
     }
 
     fun save(ctx: Context) {
@@ -164,6 +165,7 @@ object Hub {
             .putInt("pulseMode", pulseMode)
             .putInt("themeDetail", themeDetail)
             .putInt("npStyle", npStyle)
+            .also { GlassSettings.save(it) }
             .apply()
     }
 }

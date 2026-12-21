@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.lerp
+
 import androidx.compose.ui.graphics.Brush
 
 import androidx.compose.ui.layout.positionInRoot
@@ -218,18 +220,28 @@ fun PrecisionSeekBar(
             if (b != null) marker(b, Pal.Blue, "B")
             // the big needle
             val sc = if (dragging) 1.25f else 1f
+            // The playhead: style, size and shine from Settings.
+            val style = GlassSettings["thumbStyle"]
+            val sz = sc * GlassSettings["thumbSize"] / 100f
+            val shine = GlassSettings["thumbShine"] / 100f
+            val coverCol = songTheme?.glowColor()?.let { it.atMost(0.6f) } ?: Pal.Blue
+            val body = when (style) { 1 -> Color(0xFFF4F6F8); 2 -> coverCol; 3 -> Color.White.copy(alpha = 0.12f); else -> Pal.Ink }
+            val c = Offset(thumbX, cy)
             if (glass) {
                 // A glossy bead.
-                val rr = 20.dp.toPx() * sc
-                val c = Offset(thumbX, cy)
-                drawCircle(Color.Black.copy(alpha = 0.25f), rr + 2.dp.toPx(), c + Offset(0f, 2.dp.toPx()))
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF5A626D), Pal.Ink), center = c + Offset(-rr * 0.3f, -rr * 0.35f), radius = rr * 1.4f), rr, c)
-                drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.8f), Color.White.copy(alpha = 0f)), startY = c.y - rr, endY = c.y), rr * 0.78f, c + Offset(0f, -rr * 0.32f))
-                drawCircle(Color.White.copy(alpha = 0.9f), rr, c, style = Stroke(1.5.dp.toPx()))
+                val rr = 20.dp.toPx() * sz
+                drawCircle(Color.Black.copy(alpha = 0.22f), rr + 2.dp.toPx(), c + Offset(0f, 2.dp.toPx()))
+                if (style == 3) drawCircle(body, rr, c)
+                else drawCircle(Brush.radialGradient(listOf(lerp(body, Color.White, 0.25f), body), center = c + Offset(-rr * 0.3f, -rr * 0.35f), radius = rr * 1.4f), rr, c)
+                if (shine > 0f) drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = (0.8f * shine).coerceAtMost(1f)), Color.White.copy(alpha = 0f)), startY = c.y - rr, endY = c.y), rr * 0.78f, c + Offset(0f, -rr * 0.32f))
+                drawCircle(Color.White.copy(alpha = if (style == 3) 0.85f else 0.6f), rr, c, style = Stroke(1.5.dp.toPx()))
             } else {
-                drawCircle(Pal.Ink, 23.dp.toPx() * sc, Offset(thumbX, cy))
-                drawCircle(Pal.White, 22.dp.toPx() * sc, Offset(thumbX, cy))
-                drawCircle(Pal.Ink, 18.dp.toPx() * sc, Offset(thumbX, cy))
+                val ring = if (style == 1) Pal.Ink else Pal.Ink
+                drawCircle(ring, 23.dp.toPx() * sz, c)
+                drawCircle(Pal.White, 22.dp.toPx() * sz, c)
+                drawCircle(if (style == 3) Pal.White else body, 18.dp.toPx() * sz, c)
+                if (style == 3) drawCircle(Pal.Ink, 18.dp.toPx() * sz, c, style = Stroke(2.dp.toPx()))
+                if (shine > 0f) drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = (0.45f * shine).coerceAtMost(1f)), Color.White.copy(alpha = 0f)), startY = c.y - 18.dp.toPx() * sz, endY = c.y), 14.dp.toPx() * sz, c + Offset(0f, -5.dp.toPx() * sz))
             }
         }
 

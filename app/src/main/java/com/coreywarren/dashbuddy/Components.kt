@@ -72,30 +72,70 @@ fun DButton(
     val fill = if (bg == Pal.White) Pal.Card else bg
     val glass = LocalGlass.current
     val glow = theme?.glowColor() ?: Color(0xFF9ED8FF)
+    val ink = if (glass == GlassMode.Dark && fg == Pal.Ink) Color.White else fg
+    val click = Modifier
+        .combinedClickable(
+            interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current,
+            role = Role.Button, onLongClick = long, onClick = onClick,
+        )
+        .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
+
+    if (glass != GlassMode.None) {
+        // Glass: a window onto the scene behind (frosted and bent like glass), a tint, then the
+        // reflection and edges, with the icon on top.
+        val isPlay = bg == Pal.Ink
+        Box(
+            modifier.heightIn(min = minHeight).clip(RoundedCornerShape(GlassRadius)).then(click),
+            propagateMinConstraints = true,
+        ) {
+            if (isPlay) {
+                if (theme != null && Hub.themePlay) {
+                    GlassScene(
+                        Modifier.matchParentSize(),
+                        extraBlur = GlassSettings["playFrost"].dp,
+                        refract = GlassSettings["playRefract"].dp,
+                        coverAlpha = GlassSettings["bgCover"] / 100f,
+                        fieldAlpha = 1f,
+                        fieldColors = { th -> th.glassField().map { shade(it, th.playK(), 0.45f) } },
+                    )
+                } else {
+                    GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["paneFrost"].dp, refract = GlassSettings["playRefract"].dp)
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
+                }
+            } else {
+                GlassScene(
+                    Modifier.matchParentSize(),
+                    extraBlur = GlassSettings["paneFrost"].dp,
+                    refract = GlassSettings["paneRefract"].dp,
+                    // "Other buttons" colour strength: how much of the colour field shows through these panes.
+                    fieldAlpha = (GlassSettings["bgPattern"] / 100f) * (Hub.themeStrength / 100f).coerceIn(0f, 3f),
+                )
+                Box(Modifier.matchParentSize().background(if (bg == Pal.Card || bg == Pal.White) glass.tint() else fill.copy(alpha = 0.5f)))
+            }
+            Box(Modifier.matchParentSize().glassFinish(glass, pressed, glow))
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides ink) { content() }
+            }
+        }
+        return
+    }
+
     val themed = when {
-        // Glass: thin see-through panes. The Play button keeps its colour field, seen through the glass.
-        glass != GlassMode.None && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed, GlassRadius, shared = true)
-            else Modifier.background(Color.Black.copy(alpha = 0.45f))).glassFinish(glass, pressed, glow)
-        glass != GlassMode.None && bg == Pal.Card -> Modifier.background(glass.tint()).glassFinish(glass, pressed, glow)
-        glass != GlassMode.None -> Modifier.background(fill.copy(alpha = 0.55f)).glassFinish(glass, pressed, glow)
         theme == null -> Modifier.background(fill)
         bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
         bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed)
         else -> Modifier.background(fill)
     }
-    val lift: Modifier = Modifier
-    val ink = if (glass == GlassMode.Dark && fg == Pal.Ink) Color.White else fg
     Row(
         modifier
             .heightIn(min = minHeight)
-            .then(lift)
-            .clip(if (glass != GlassMode.None) RoundedCornerShape(GlassRadius) else shape)
+            .clip(shape)
             .then(themed)
-            .combinedClickable(
-                interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current,
-                role = Role.Button, onLongClick = long, onClick = onClick,
-            )
-            .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
+            .then(click)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

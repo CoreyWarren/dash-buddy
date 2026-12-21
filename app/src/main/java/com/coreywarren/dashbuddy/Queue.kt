@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 import kotlinx.coroutines.launch
@@ -346,15 +348,22 @@ fun QueueSheet(c: MediaController?, s: PState, open: Boolean, onOpenChange: (Boo
             val nextIdx = (cc?.currentMediaItemIndex ?: 0) + 1
             val next = if (cc != null && nextIdx < cc.mediaItemCount) cc.getMediaItemAt(nextIdx).mediaMetadata.title?.toString() else null
             val left = if (cc != null) (cc.mediaItemCount - nextIdx).coerceAtLeast(0) else 0
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .height(SHEET_BAR)
-                    .background(Pal.Card)
+                    .then(if (LocalGlass.current == GlassMode.None) Modifier.background(Pal.Card) else Modifier)
                     .then(drag)
                     .clickable { onOpenChange(!open) }
             ) {
-                Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Line))
+              // Glass: the bar is a frosted strip of the scene, like the bottom tabs.
+              val g = LocalGlass.current
+              if (g != GlassMode.None) {
+                  GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["barFrost"].dp, refract = GlassSettings["barRefract"].dp)
+                  Box(Modifier.matchParentSize().background(g.tint().copy(alpha = GlassSettings["barTint"] / 100f)))
+              }
+              Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(if (g == GlassMode.None) 3.dp else 1.dp).background(if (g == GlassMode.None) Pal.Line else Color.White.copy(alpha = 0.25f)))
                 Box(Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally).size(width = 44.dp, height = 5.dp).background(Pal.Border, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val nextTrack = if (cc != null && nextIdx < cc.mediaItemCount) {
@@ -362,16 +371,17 @@ fun QueueSheet(c: MediaController?, s: PState, open: Boolean, onOpenChange: (Boo
                         Library.tracks.firstOrNull { it.uri == id }
                     } else null
                     if (nextTrack != null && !open) Thumb(nextTrack, 40.dp)
-                    else Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = Pal.Ink)
+                    else Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = onGlass(Pal.Ink))
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-                    Cond(if (open) "Queue" else "Up next", 19.sp, color = Pal.Ink)
+                    Cond(if (open) "Queue" else "Up next", 19.sp, color = onGlass(Pal.Ink))
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
                     Body(
                         if (open) "$left to go" else next ?: "Nothing after this song",
-                        15.sp, Modifier.weight(1f), maxLines = 1,
+                        15.sp, Modifier.weight(1f), maxLines = 1, color = onGlass(Pal.Dim),
                     )
-                    Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, Modifier.size(28.dp), tint = Pal.Dim)
+                    Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, Modifier.size(28.dp), tint = onGlass(Pal.Dim))
                 }
+              }
             }
             if (open || y.value < closedY - 1f) {
                 QueueScreen(c, s, onClose = { onOpenChange(false) }, inSheet = true)

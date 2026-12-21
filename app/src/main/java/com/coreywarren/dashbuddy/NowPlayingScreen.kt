@@ -127,6 +127,8 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             } else GlassMode.Light
         }
     }
+    androidx.compose.runtime.SideEffect { NowGlass.theme = theme; NowGlass.mode = glassMode }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { NowGlass.mode = GlassMode.None } }
     androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme, LocalGlass provides glassMode) {
         NowPlayingContent(c, s, onBack)
     }
@@ -167,6 +169,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         value = id to bmp
     }
     val art = loaded?.second
+    androidx.compose.runtime.SideEffect { NowGlass.art = art }
     // Work out this song's cover colours once, the first time it's playing here, and keep them.
     LaunchedEffect(loaded) {
         val (id, a) = loaded ?: return@LaunchedEffect
@@ -555,21 +558,9 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     Box(
         Modifier.fillMaxSize().pullDownToClose(
             pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,
-        ).background(Pal.White)
+        ).then(if (LocalGlass.current == GlassMode.None) Modifier.background(Pal.White) else Modifier)
     ) {
-        // Glass style: a soft, heavily blurred copy of the cover behind everything, for the glass to show.
-        if (Hub.npStyle == 1 && art != null) {
-            Image(
-                art, null,
-                Modifier.matchParentSize().blur(60.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
-                contentScale = ContentScale.Crop,
-                alpha = 0.85f,
-            )
-            Box(Modifier.matchParentSize().background(if (LocalGlass.current == GlassMode.Dark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.28f)))
-            // The cover's colour field, drawn once for the whole page and slowly moving. The Play button and
-            // the seek bar show the very same field, lined up, as if seen through clearer glass.
-            LocalSongTheme.current?.let { th -> GlassField(th, Modifier.matchParentSize()) }
-        }
+        // In Glass, the page background (blurred cover and colour field) is drawn behind this page by App.
         Column(Modifier.fillMaxSize()) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
@@ -791,18 +782,3 @@ private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size
 }
 
 
-@Composable
-private fun GlassField(theme: SongTheme, modifier: Modifier) {
-    val field = remember { NoiseBrush() }
-    val o = remember { FloatArray(2) }
-    val dark = LocalGlass.current == GlassMode.Dark
-    Box(
-        modifier
-            .onGloballyPositioned { val p = it.positionInRoot(); o[0] = p.x; o[1] = p.y }
-            .drawBehind {
-                val b = field.brush ?: return@drawBehind
-                if (field.update(theme, theme.glassField(), size.width, SHARED_FIELD_PX, SHARED_SEED, if (dark) 0.38f else 0.30f, Offset(o[0], o[1])))
-                    drawRect(b)
-            }
-    )
-}
