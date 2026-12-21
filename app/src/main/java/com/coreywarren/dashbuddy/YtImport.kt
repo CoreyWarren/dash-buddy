@@ -208,6 +208,18 @@ object YtImport {
 
     fun safeFolder(s: String) = s.replace(Regex("""[/\\:*?"<>|]"""), " ").replace(Regex("""\s+"""), " ").trim().take(80)
 
+    /** Quick check when the screen opens: can Dash Buddy reach YouTube at all? */
+    fun checkNetwork() {
+        if (busy) return
+        scope.launch {
+            val ok = runCatching { java.net.InetAddress.getByName("music.youtube.com") }.isSuccess
+            ui {
+                if (!ok && !busy) message = NO_NETWORK
+                else if (ok && message == NO_NETWORK) message = ""
+            }
+        }
+    }
+
     fun cancel() {
         cancelled = true
         runCatching { YoutubeDL.getInstance().destroyProcessById(PROC) }

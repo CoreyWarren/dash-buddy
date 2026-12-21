@@ -18,6 +18,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Rename saved loops
 - Loops that survive renaming or moving a file (match by audio fingerprint)
 - Fix credits straight from Now Playing
+- Ask for notification permission up front (now asked when a download starts)
 - Hints on long press (instead of on-screen tips)
 - Playlist and song themes
 - More library and file-management tools
@@ -29,5 +30,7 @@ Ideas we've agreed are worth building, roughly in order.
 - 0.1.4 Back from Now Playing returns to the same album and scroll position
 - 0.1.5 Songs first, sorting and play counts, credits editor with drag and drop, noticed names
 - 0.1.6 Cover thumbnails in lists, artwork-corner setting, Settings screen
+- 0.1.10 Import screen checks Network permission and links to it
+- 0.1.9 QuickJS bundled for yt-dlp
 - 0.1.8 YouTube / YouTube Music import (share or paste a link)
 - 0.1.7 Now Playing fits down to Shuffle and Repeat; on-screen tips removed

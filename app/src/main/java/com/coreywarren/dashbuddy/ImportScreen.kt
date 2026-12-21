@@ -55,6 +55,15 @@ fun ImportScreen(onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { YtImport.download(ctx) }
     BackHandler(onBack = onClose)
+    // Checks again each time you come back from Settings.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) YtImport.checkNetwork()
+        }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
 
     val phase = YtImport.phase
     val canEditList = phase == YtPhase.Ready
