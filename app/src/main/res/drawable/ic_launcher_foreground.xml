@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108x108 adaptive icon foreground: a seek bar with a big black needle, a red A and a blue B marker. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- track -->
+    <path android:fillColor="#E3E6EA" android:pathData="M30,56.5h48a2.5,2.5 0 0 1 0,5h-48a2.5,2.5 0 0 1 0,-5z" />
+    <!-- loop range -->
+    <path android:fillColor="#C9DBF5" android:pathData="M38,53h32v12h-32z" />
+    <!-- played part -->
+    <path android:fillColor="#15171A" android:pathData="M30,56.5h26v5h-26a2.5,2.5 0 0 1 0,-5z" />
+    <!-- A marker -->
+    <path android:fillColor="#D40000" android:pathData="M37,42h2v22h-2z" />
+    <path android:fillColor="#D40000" android:pathData="M38,36m-6,0a6,6 0 1 1 12,0a6,6 0 1 1 -12,0" />
+    <!-- B marker -->
+    <path android:fillColor="#1554C0" android:pathData="M69,42h2v22h-2z" />
+    <path android:fillColor="#1554C0" android:pathData="M70,36m-6,0a6,6 0 1 1 12,0a6,6 0 1 1 -12,0" />
+    <!-- needle -->
+    <path android:fillColor="#15171A" android:pathData="M56,59m-9.5,0a9.5,9.5 0 1 1 19,0a9.5,9.5 0 1 1 -19,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M56,59m-8,0a8,8 0 1 1 16,0a8,8 0 1 1 -16,0" />
+    <path android:fillColor="#15171A" android:pathData="M56,59m-6.5,0a6.5,6.5 0 1 1 13,0a6.5,6.5 0 1 1 -13,0" />
+</vector>

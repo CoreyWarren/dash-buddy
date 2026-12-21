@@ -1,0 +1,92 @@
+package com.coreywarren.dashbuddy
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+enum class LoopMode { Idle, SetB, Loop }
+
+/**
+ * Shared state between the screen and the playback service (same process).
+ * The service reads the loop points to keep playback inside A–B, even with the screen off.
+ */
+object Hub {
+    const val SKIP_MS = 10_000L
+
+    var mode by mutableStateOf(LoopMode.Idle)
+    var a by mutableStateOf<Long?>(null)
+    var b by mutableStateOf<Long?>(null)
+
+    // Count-in settings (saved)
+    var ciN by mutableIntStateOf(0)
+    var bpm by mutableIntStateOf(100)
+    var ciEvery by mutableStateOf(false)
+    var vibrate by mutableStateOf(true)
+
+    // Count-in progress
+    var countShown by mutableIntStateOf(0)
+    var counting by mutableStateOf(false)
+
+    private val main = Handler(Looper.getMainLooper())
+    private var tone: ToneGenerator? = null
+    private var step: Runnable? = null
+
+    /** Plays [ciN] clicks at [bpm], accenting the first, then runs [then]. */
+    fun countIn(then: () -> Unit) {
+        cancelCount()
+        if (ciN <= 0) { then(); return }
+        val gen = tone ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull()
+        tone = gen
+        var k = ciN
+        val interval = 60_000L / bpm.coerceIn(20, 300)
+        counting = true
+        val r = object : Runnable {
+            override fun run() {
+                if (k == 0) {
+                    countShown = 0; counting = false; step = null
+                    then()
+                    return
+                }
+                countShown = k
+                gen?.startTone(if (k == ciN) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, 70)
+                k--
+                main.postDelayed(this, interval)
+            }
+        }
+        step = r
+        r.run()
+    }
+
+    fun cancelCount() {
+        step?.let { main.removeCallbacks(it) }
+        step = null
+        counting = false
+        countShown = 0
+    }
+
+    fun exitLoop() {
+        mode = LoopMode.Idle; a = null; b = null
+        cancelCount()
+    }
+
+    fun load(ctx: Context) {
+        val p = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE)
+        ciN = p.getInt("ciN", 0)
+        bpm = p.getInt("bpm", 100)
+        ciEvery = p.getBoolean("ciEvery", false)
+        vibrate = p.getBoolean("vibrate", true)
+    }
+
+    fun save(ctx: Context) {
+        ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit()
+            .putInt("ciN", ciN).putInt("bpm", bpm)
+            .putBoolean("ciEvery", ciEvery).putBoolean("vibrate", vibrate)
+            .apply()
+    }
+}

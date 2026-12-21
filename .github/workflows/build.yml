@@ -1,0 +1,71 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Standard runner: free on public repositories.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Download Barlow fonts (SIL Open Font License)
+        run: |
+          mkdir -p app/src/main/res/font
+          base=https://github.com/google/fonts/raw/main/ofl
+          curl -fsSL -o app/src/main/res/font/barlow_regular.ttf          "$base/barlow/Barlow-Regular.ttf"
+          curl -fsSL -o app/src/main/res/font/barlow_semibold.ttf         "$base/barlow/Barlow-SemiBold.ttf"
+          curl -fsSL -o app/src/main/res/font/barlow_condensed_bold.ttf   "$base/barlowcondensed/BarlowCondensed-Bold.ttf"
+
+      - name: Unlock signing key
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+              -in signing/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:SIGNING_PASSWORD
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::SIGNING_PASSWORD secret is not set. Building a test APK without a release."
+          fi
+
+      - name: Build
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Keep the APK with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: DashBuddy-${{ github.run_number }}
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Publish release
+        if: env.KEYSTORE_FILE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="DashBuddy-0.1.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "v0.1.${{ github.run_number }}" "$apk" \
+            --title "Dash Buddy 0.1.${{ github.run_number }}" \
+            --notes "Tap the .apk file below to download and install it. Built from ${GITHUB_SHA::7}."

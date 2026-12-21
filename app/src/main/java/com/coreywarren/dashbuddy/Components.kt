@@ -1,0 +1,177 @@
+package com.coreywarren.dashbuddy
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Large rounded button. A long press (if given) opens extra options. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    bg: Color = Pal.Card,
+    fg: Color = Pal.Ink,
+    border: Color = Pal.Border,
+    minHeight: Dp = 56.dp,
+    desc: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val haptic = LocalHapticFeedback.current
+    val long: (() -> Unit)? = if (onLongClick != null) {
+        { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() }
+    } else null
+    Row(
+        modifier
+            .heightIn(min = minHeight)
+            .clip(shape)
+            .background(bg)
+            .border(2.dp, border, shape)
+            .combinedClickable(role = Role.Button, onLongClick = long, onClick = onClick)
+            .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides fg) { content() }
+    }
+}
+
+/** A selectable chip in the green "on" style. */
+@Composable
+fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    DButton(
+        onClick, modifier,
+        bg = if (selected) Pal.GreenTint else Pal.Card,
+        fg = if (selected) Pal.GreenInk else Pal.Ink,
+        border = if (selected) Pal.Green else Pal.Border,
+        minHeight = 48.dp,
+    ) { Cond(label, 17.sp) }
+}
+
+@Composable
+fun Ic(v: ImageVector, size: Dp = 24.dp, desc: String? = null) {
+    Icon(v, desc, Modifier.size(size), tint = LocalContentColor.current)
+}
+
+/** Plain icon button for top bars. */
+@Composable
+fun IconBtn(v: ImageVector, desc: String, size: Dp = 28.dp, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = desc, onClick = onClick)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) { Icon(v, null, Modifier.size(size), tint = Pal.Ink) }
+}
+
+/** Screen title with the red rule underneath. */
+@Composable
+fun ScreenHeader(
+    title: String,
+    left: (@Composable () -> Unit)? = null,
+    right: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (left != null) left() else Box(Modifier.width(10.dp))
+            Cond(title, 26.sp, Modifier.weight(1f).padding(start = 4.dp), color = Pal.Ink)
+            if (right != null) Row(verticalAlignment = Alignment.CenterVertically) { right() }
+        }
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Pal.Red))
+    }
+}
+
+/** List row with a coloured left stripe, as in the Snap Fulfill lists. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun StripeRow(
+    stripe: Color,
+    title: String,
+    sub: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Pal.White,
+    onLongClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .heightIn(min = 62.dp)
+            .background(tint)
+            .border(1.dp, Pal.Line)
+            .drawBehind { drawRect(stripe, size = Size(6.dp.toPx(), size.height)) }
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
+            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Cond(title, 20.sp, color = Pal.Ink)
+            if (sub.isNotEmpty()) Body(sub, 14.sp, maxLines = 1)
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Bordered panel with a coloured left stripe, for menus and editors. */
+@Composable
+fun Panel(stripe: Color, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .background(Pal.White)
+            .border(1.dp, Pal.Line)
+            .drawBehind { drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        content = content,
+    )
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Body(text.uppercase(), 12.sp, modifier.padding(top = 8.dp, bottom = 6.dp))
+}

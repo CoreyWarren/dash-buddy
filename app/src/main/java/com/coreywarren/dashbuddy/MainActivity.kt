@@ -1,0 +1,247 @@
+package com.coreywarren.dashbuddy
+
+import android.content.ComponentName
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    private var future: ListenableFuture<MediaController>? = null
+    private var controller by mutableStateOf<MediaController?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val white = android.graphics.Color.WHITE
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(white, white),
+            navigationBarStyle = SystemBarStyle.light(white, white),
+        )
+        Hub.load(this)
+        LoopStore.init(this)
+        Library.init(this)
+        setContent { DashTheme { App(controller) } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val f = MediaController.Builder(this, token).buildAsync()
+        future = f
+        f.addListener({ controller = runCatching { f.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onStop() {
+        controller = null
+        future?.let { MediaController.releaseFuture(it) }
+        future = null
+        super.onStop()
+    }
+}
+
+/** What the player is doing right now, refreshed for the screen. */
+@Stable
+class PState {
+    var playing by mutableStateOf(false)
+    var hasItem by mutableStateOf(false)
+    var mediaId by mutableStateOf("")
+    var title by mutableStateOf("")
+    var artist by mutableStateOf("")
+    var album by mutableStateOf("")
+    var albumArtist by mutableStateOf("")
+    var duration by mutableLongStateOf(0L)
+    var position by mutableLongStateOf(0L)
+    var shuffle by mutableStateOf(false)
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+
+    /** Artwork you add is saved per album, or per track when the album is unknown. */
+    val artKey: String
+        get() = if (album.isNotBlank() && album != "Unknown album") "${albumArtist.ifBlank { artist }}|$album" else mediaId
+}
+
+@Composable
+fun rememberPState(c: MediaController?): PState {
+    val s = remember { PState() }
+    DisposableEffect(c) {
+        if (c == null) {
+            onDispose { }
+        } else {
+            fun sync() {
+                s.playing = c.isPlaying
+                val item = c.currentMediaItem
+                s.hasItem = item != null
+                s.mediaId = item?.mediaId.orEmpty()
+                val md = c.mediaMetadata
+                s.title = md.title?.toString().orEmpty()
+                s.artist = md.artist?.toString().orEmpty()
+                s.album = md.albumTitle?.toString().orEmpty()
+                s.albumArtist = md.albumArtist?.toString().orEmpty()
+                val d = c.duration
+                s.duration = if (d == C.TIME_UNSET || d < 0) 0L else d
+                s.shuffle = c.shuffleModeEnabled
+                s.repeat = c.repeatMode
+            }
+            sync()
+            val l = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = sync()
+            }
+            c.addListener(l)
+            onDispose { c.removeListener(l) }
+        }
+    }
+    LaunchedEffect(c) {
+        while (c != null) {
+            s.position = c.currentPosition
+            if (s.duration == 0L) {
+                val d = c.duration
+                if (d != C.TIME_UNSET && d > 0) s.duration = d
+            }
+            delay(33)
+        }
+    }
+    return s
+}
+
+enum class Tab { Library, Now, Inbox }
+
+@Composable
+fun App(c: MediaController?) {
+    val s = rememberPState(c)
+    var tab by rememberSaveable { mutableStateOf(Tab.Library) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Column(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
+                Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
+                Tab.Inbox -> InboxScreen()
+            }
+        }
+        if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { tab = Tab.Now }
+        if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
+    }
+    BackHandler(enabled = tab != Tab.Library) { tab = Tab.Library }
+}
+
+@Composable
+fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Pal.Card)
+            .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) }
+            .clickable(onClick = onOpen)
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Cond(s.title.ifBlank { "Playing" }, 19.sp, color = Pal.Ink)
+            Body(s.artist, 14.sp, maxLines = 1)
+        }
+        DButton(
+            onClick = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
+            bg = Pal.Ink, fg = Pal.White, border = Pal.Ink,
+            desc = if (s.playing) "Pause" else "Play",
+            modifier = Modifier.size(width = 72.dp, height = 56.dp),
+        ) { Ic(if (s.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, 32.dp) }
+    }
+}
+
+@Composable
+fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Pal.White)
+            .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) },
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        NavItem(Icons.Filled.LibraryMusic, "Library", tab == Tab.Library, Modifier.weight(1f)) { onSelect(Tab.Library) }
+        NavItem(Icons.Filled.PlayArrow, "Now playing", tab == Tab.Now, Modifier.weight(1f)) { onSelect(Tab.Now) }
+        NavItem(Icons.Filled.Inbox, "Inbox", tab == Tab.Inbox, Modifier.weight(1f)) { onSelect(Tab.Inbox) }
+    }
+}
+
+@Composable
+private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (selected) Pal.Ink else Pal.Dim
+    Column(
+        modifier
+            .heightIn(min = 64.dp)
+            .drawBehind { if (selected) drawRect(Pal.Red, size = Size(size.width, 4.dp.toPx())) }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(top = 8.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(26.dp), tint = color)
+        Cond(label, 15.sp, color = color)
+    }
+}
+
+@Composable
+fun InboxScreen() {
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Inbox")
+        Column(Modifier.padding(16.dp)) {
+            Panel(Pal.Amber) {
+                Cond("Coming in the next update", 22.sp, color = Pal.Ink)
+                Spacer(Modifier.height(6.dp))
+                Body(
+                    "New songs you download will show up here. You'll tag them as an album, a playlist " +
+                        "or loose tracks, then move them into your music folder in one step.",
+                    16.sp,
+                )
+            }
+        }
+    }
+}
+
