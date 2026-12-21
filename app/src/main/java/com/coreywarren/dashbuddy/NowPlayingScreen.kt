@@ -109,13 +109,14 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
 
     val artPick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val ok = runCatching { ArtStore.set(ctx, s.artKey, uri) }.isSuccess
+            val ok = s.mediaId.isNotBlank() && runCatching { ArtStore.set(ctx, s.artKey, uri) }.isSuccess
             say = if (ok) "" else "Couldn't read that picture."
         }
     }
     val art by produceState<ImageBitmap?>(null, s.mediaId, s.artKey, ArtStore.version) {
         value = withContext(Dispatchers.IO) {
-            runCatching { ArtStore.load(ctx, s.artKey, s.mediaId, 1200)?.asImageBitmap() }.getOrNull()
+            if (s.mediaId.isBlank()) null
+            else runCatching { ArtStore.load(ctx, s.artKey, s.mediaId, 1200)?.asImageBitmap() }.getOrNull()
         }
     }
 

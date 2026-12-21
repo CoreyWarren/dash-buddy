@@ -102,33 +102,78 @@ class MainActivity : ComponentActivity() {
         else if (i.getBooleanExtra("openImport", false)) YtImport.open = true
     }
 
+    private var attempts = 0
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
     override fun onStart() {
         super.onStart()
+        attempts = 0
+        connect()
+    }
+
+    /**
+     * Connects the screen to the background player. If that fails or hangs, the player is restarted
+     * and we try again, and the reason is shown on screen and kept in Settings.
+     */
+    private fun connect() {
+        future?.let { MediaController.releaseFuture(it) }
+        attempts++
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        // If the player service goes away (killed in the background, say), connect again
-        // instead of keeping a dead connection where Play does nothing.
         val f = MediaController.Builder(this, token)
             .setListener(object : MediaController.Listener {
                 override fun onDisconnected(controller: MediaController) {
                     if (this@MainActivity.controller === controller) {
                         this@MainActivity.controller = null
-                        future?.let { MediaController.releaseFuture(it) }
-                        future = null
-                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) onStart()
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) main.post { connect() }
                     }
                 }
             })
             .buildAsync()
         future = f
-        f.addListener({ controller = runCatching { f.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
+        val thisTry = attempts
+        f.addListener({
+            if (future !== f) return@addListener
+            val result = runCatching { f.get() }
+            result.onSuccess { controller = it; PlayerLink.problem = ""; attempts = 0 }
+            result.onFailure { e -> failed(e) }
+        }, ContextCompat.getMainExecutor(this))
+        // A connection that never answers counts as a failure too.
+        main.postDelayed({
+            if (future === f && controller == null && attempts == thisTry && !f.isDone) failed(java.util.concurrent.TimeoutException("The player didn't answer"))
+        }, 6000)
     }
+
+    private fun failed(e: Throwable) {
+        val cause = generateSequence(e) { it.cause }.last()
+        PlayerLink.problem = "Can't reach the player: " + (cause.message ?: cause.javaClass.simpleName)
+        runCatching {
+            java.io.File(filesDir, "crash.txt").writeText(
+                java.util.Date().toString() + " · player connection failed (try $attempts) · Dash Buddy " +
+                    runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() +
+                    "\n" + android.util.Log.getStackTraceString(e)
+            )
+        }
+        if (attempts < 3) {
+            // Restart the player service and try again.
+            runCatching { stopService(Intent(this, PlaybackService::class.java)) }
+            main.postDelayed({ if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) connect() }, 800)
+        }
+    }
+
+    fun retryPlayer() { attempts = 0; PlayerLink.problem = ""; connect() }
 
     override fun onStop() {
         controller = null
+        main.removeCallbacksAndMessages(null)
         future?.let { MediaController.releaseFuture(it) }
         future = null
         super.onStop()
     }
+}
+
+/** Whether the screen could reach the background player. */
+object PlayerLink {
+    var problem by mutableStateOf("")
 }
 
 /** What the player is doing right now, refreshed for the screen. */
@@ -160,6 +205,7 @@ fun rememberPState(c: MediaController?): PState {
     val s = remember { PState() }
     DisposableEffect(c) {
         if (c == null) {
+            s.hasItem = false; s.playing = false; s.mediaId = ""; s.title = ""; s.error = ""
             onDispose { }
         } else {
             fun sync() {
@@ -212,6 +258,16 @@ fun App(c: MediaController?) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Column(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
+        if (c == null && PlayerLink.problem.isNotBlank()) {
+            val act = androidx.compose.ui.platform.LocalContext.current as? MainActivity
+            Column(Modifier.fillMaxWidth().background(Pal.White).padding(12.dp)) {
+                Panel(Pal.Red) {
+                    Body(PlayerLink.problem, 15.sp, color = Pal.RedInk, maxLines = 4)
+                    Spacer(Modifier.height(8.dp))
+                    DButton({ act?.retryPlayer() }, Modifier.fillMaxWidth(), minHeight = 48.dp) { Cond("Retry", 18.sp) }
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
             val holder = rememberSaveableStateHolder()
