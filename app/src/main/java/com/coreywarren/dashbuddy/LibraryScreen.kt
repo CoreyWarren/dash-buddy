@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.foundation.layout.width
 
 import androidx.compose.material.icons.filled.Search
@@ -764,14 +768,11 @@ private fun ThemeSettings() {
 
             Body("Strength: 200% shows the cover's own colours; above that gets brighter, towards white.", 14.sp, Modifier.padding(top = 10.dp))
             SectionLabel("Play button", Modifier.padding(top = 8.dp))
-            Stepper("${Hub.playStrength}%", onMinus = { Hub.playStrength = (Hub.playStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.playStrength = (Hub.playStrength + 25).coerceAtMost(500); save() })
+            NumberControl("Strength", Hub.playStrength, 0, 800, 5, "%") { Hub.playStrength = it; save() }
             SectionLabel("Other buttons", Modifier.padding(top = 8.dp))
-            Stepper("${Hub.themeStrength}%", onMinus = { Hub.themeStrength = (Hub.themeStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(500); save() })
+            NumberControl("Strength", Hub.themeStrength, 0, 800, 5, "%") { Hub.themeStrength = it; save() }
             SectionLabel("Seek bar", Modifier.padding(top = 8.dp))
-            Stepper("${Hub.seekStrength}%", onMinus = { Hub.seekStrength = (Hub.seekStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.seekStrength = (Hub.seekStrength + 25).coerceAtMost(500); save() })
+            NumberControl("Strength", Hub.seekStrength, 0, 800, 5, "%") { Hub.seekStrength = it; save() }
 
             SectionLabel("Pattern", Modifier.padding(top = 10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -788,9 +789,7 @@ private fun ThemeSettings() {
             }
 
             SectionLabel("Pulse with the music", Modifier.padding(top = 10.dp))
-            Stepper(if (Hub.themeLoudBoost == 0) "Off" else "+${Hub.themeLoudBoost}%",
-                onMinus = { Hub.themeLoudBoost = (Hub.themeLoudBoost - 25).coerceAtLeast(0); save() },
-                onPlus = { Hub.themeLoudBoost = (Hub.themeLoudBoost + 25).coerceAtMost(300); save() })
+            NumberControl("Extra strength on beats (0 = off)", Hub.themeLoudBoost, 0, 500, 5, "%") { Hub.themeLoudBoost = it; save() }
             if (Hub.themeLoudBoost > 0) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -846,12 +845,7 @@ private fun GlassControls(save: () -> Unit) {
     @Composable
     fun Line(label: String, key: String, unit: String) {
         val spec = GlassSettings.spec[key]!!
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Body(label, 15.sp, Modifier.weight(1f), color = Pal.Ink, maxLines = 2)
-            DButton({ GlassSettings.set(key, GlassSettings[key] - spec[3]); save() }, Modifier.width(48.dp), minHeight = 40.dp) { Cond("−", 20.sp) }
-            Cond("${GlassSettings[key]}$unit", 17.sp, Modifier.width(72.dp), color = Pal.Ink, align = androidx.compose.ui.text.style.TextAlign.Center)
-            DButton({ GlassSettings.set(key, GlassSettings[key] + spec[3]); save() }, Modifier.width(48.dp), minHeight = 40.dp) { Cond("+", 20.sp) }
-        }
+        NumberControl(label, GlassSettings[key], spec[1], spec[2], spec[3], unit.trim()) { GlassSettings.set(key, it); save() }
     }
     Spacer(Modifier.height(8.dp))
     SectionLabel("Background")
@@ -859,6 +853,8 @@ private fun GlassControls(save: () -> Unit) {
     Line("Cover showing", "bgCover", "%")
     Line("Haze", "bgHaze", "%")
     Line("Colour pattern", "bgPattern", "%")
+    Line("Pattern size", "fieldScale", "%")
+    Line("Colour balance (100 = true to the cover, 0 = equal)", "fieldBalance", "%")
 
     SectionLabel("Buttons", Modifier.padding(top = 8.dp))
     Line("Frost (extra blur)", "paneFrost", " dp")
@@ -887,7 +883,55 @@ private fun GlassControls(save: () -> Unit) {
     Line("Size", "thumbSize", "%")
     Line("Shine", "thumbShine", "%")
 
+    SectionLabel("Cover outline", Modifier.padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Auto", 1 to "White", 2 to "Black", 3 to "Cover").forEach { (v, label) ->
+            Chip(label, GlassSettings["artEdgeColor"] == v, Modifier.weight(1f)) { GlassSettings.set("artEdgeColor", v); save() }
+        }
+    }
+    Line("Width", "artEdge", "dp")
+    Line("Opacity", "artEdgeAlpha", "%")
+    Line("Shadow", "artShadow", "dp")
+
     Spacer(Modifier.height(6.dp))
     DButton({ GlassSettings.reset(); save() }, Modifier.fillMaxWidth(), minHeight = 44.dp) { Cond("Reset glass settings", 17.sp) }
     Spacer(Modifier.height(4.dp))
+}
+
+
+/**
+ * A number setting: a label, a box to type an exact value, and a slider. Typed values are kept
+ * within [min]..[max]; the slider moves in steps of [step].
+ */
+@Composable
+fun NumberControl(label: String, value: Int, min: Int, max: Int, step: Int, unit: String, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Body(label, 15.sp, Modifier.weight(1f), color = Pal.Ink, maxLines = 2)
+            androidx.compose.foundation.text.BasicTextField(
+                text,
+                { t ->
+                    text = t.filter { it.isDigit() }.take(4)
+                    text.toIntOrNull()?.let { v -> if (v in min..max) onChange(v) }
+                },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = BarlowCond, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 18.sp, color = Pal.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                    val v = (text.toIntOrNull() ?: value).coerceIn(min, max); onChange(v); text = v.toString()
+                }),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Pal.Ink),
+                modifier = Modifier.width(64.dp).clip(RoundedCornerShape(8.dp)).background(Pal.Card).padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+            Body(unit, 14.sp, Modifier.width(34.dp).padding(start = 4.dp), maxLines = 1)
+        }
+        androidx.compose.material3.Slider(
+            value = value.toFloat().coerceIn(min.toFloat(), max.toFloat()),
+            onValueChange = { f -> val v = ((Math.round((f - min) / step) * step) + min).coerceIn(min, max); if (v != value) onChange(v) },
+            valueRange = min.toFloat()..max.toFloat(),
+            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Pal.Ink, activeTrackColor = Pal.Ink, inactiveTrackColor = Pal.Line),
+            modifier = Modifier.fillMaxWidth().height(36.dp),
+        )
+    }
 }

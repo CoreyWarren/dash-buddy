@@ -91,7 +91,8 @@ object ThemeStore {
         // themes3.json: three colours plus how much of the cover each covers (older files are ignored,
         // so every song is re-picked with the current picker).
         // themes4.json: 0.1.43 could save a song with the previous song's colours, so start fresh.
-        val f = File(ctx.filesDir, "themes5.json")
+        // themes6.json: always five colours (older saves are ignored and re-picked).
+        val f = File(ctx.filesDir, "themes6.json")
         file = f
         if (f.exists()) runCatching {
             val o = JSONObject(f.readText())
@@ -160,14 +161,12 @@ object ThemeStore {
         }
         val first = pool.maxBy { it.share * vivid(it) }
         val picked = arrayListOf(first)
-        // Up to five colours, each as different as possible from the ones already chosen.
-        while (picked.size < 5 && picked.size < pool.size) {
-            val next = pool.filter { it !in picked }.maxByOrNull { c ->
-                val gap = picked.minOf { apart(it.lab, c.lab) }
-                gap * c.share.pow(0.35) * vivid(c)
-            } ?: break
-            // Too similar to what we have, or a tiny speck: stop rather than add it.
-            if (picked.minOf { apart(it.lab, next.lab) } < 0.07 || next.share < 0.01) break
+        // Five colours, each as different as possible from the ones already chosen. Only colours that
+        // cover at least about 1% of the cover compete, so a tiny speck can't take a slot.
+        val real = pool.filter { it.share >= 0.01 }.ifEmpty { pool }
+        while (picked.size < 5) {
+            val next = real.filter { it !in picked && picked.minOf { p -> apart(p.lab, it.lab) } >= 0.05 }
+                .maxByOrNull { c -> picked.minOf { apart(it.lab, c.lab) } * c.share.pow(0.35) * vivid(c) } ?: break
             picked += next
         }
         // How much of the cover each picked colour stands for: every colour on the cover joins the
@@ -179,12 +178,16 @@ object ThemeStore {
         }
         val colors = picked.map { it.rgb }.toMutableList()
         val weights = amount.toMutableList()
-        // A plain cover may have fewer than three colours: add lighter and darker versions of the main one.
-        while (colors.size < 3) {
-            val base = Color(colors.first())
-            val made = if (colors.size == 1) lerp(base, Color.White, 0.4f) else lerp(base, Color.Black, 0.4f)
+        // A plain cover may have fewer than five colours: add lighter, darker and richer versions
+        // of its most colourful ones, so there are always five.
+        val byColour = picked.sortedByDescending { it.lab.chroma }
+        var k = 0
+        while (colors.size < 5) {
+            val base = Color(byColour[k % byColour.size].rgb)
+            val made = when (k % 3) { 0 -> lerp(base, Color.White, 0.45f); 1 -> lerp(base, Color.Black, 0.45f); else -> base.saturated(1.8f) }
             colors += (0xFF shl 24) or ((made.red * 255).toInt() shl 16) or ((made.green * 255).toInt() shl 8) or (made.blue * 255).toInt()
-            weights += 0.12
+            weights += 0.1
+            k++
         }
         // Every colour gets at least a little room so it shows; then scale to 1000.
         val sum = weights.sum().coerceAtLeast(1e-6)
@@ -451,14 +454,17 @@ class NoiseBrush {
         if (android.os.Build.VERSION.SDK_INT < 33) return false
         val sh = shader as? android.graphics.RuntimeShader ?: return false
         val n = colors.size.coerceIn(1, 5)
-        val w0 = theme.weights.value.take(n).let { if (it.size == n) it else List(n) { 1f / n } }
+        // Colour balance: 100 = exactly in proportion to the cover, 0 = every colour gets the same room.
+        val bal = GlassSettings["fieldBalance"] / 100f
+        val w0 = theme.weights.value.take(n).let { if (it.size == n) it else List(n) { 1f / n } }.map { it.toDouble().pow(bal.toDouble()).toFloat() }
         val total = w0.sum().coerceAtLeast(0.001f)
         val cuts = FloatArray(4) { 2f }
         var acc = 0f
         for (i in 0 until n - 1) { acc += w0[i] / total; cuts[i] = acc }
         // Calm, Medium or Busy (Settings): how big the shapes are, how much they bend, and fine detail.
         val (detail, warp, fine) = when (Hub.themeDetail) { 2 -> Triple(1.35f, 1.5f, 0.35f); 1 -> Triple(0.9f, 1.0f, 0.18f); else -> Triple(0.6f, 0.6f, 0f) }
-        sh.setFloatUniform("size", w.coerceAtLeast(1f), h.coerceAtLeast(1f))
+        val hh = if (h == SHARED_FIELD_PX) h * GlassSettings["fieldScale"] / 100f else h
+        sh.setFloatUniform("size", w.coerceAtLeast(1f), hh.coerceAtLeast(1f))
         sh.setFloatUniform("seed", seed.x, seed.y)
         sh.setFloatUniform("origin", origin.x, origin.y)
         sh.setFloatUniform("time", theme.time.value)

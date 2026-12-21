@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.draw.shadow
+
 import androidx.compose.ui.layout.positionInRoot
 
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -658,9 +660,12 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
 
     Box(
         modifier
+            .then(
+                if (GlassSettings["artShadow"] > 0) Modifier.shadow(GlassSettings["artShadow"].dp, shape, clip = false) else Modifier
+            )
             .clip(shape)
             .background(Pal.Card)
-            .border(1.dp, Pal.Line, shape)
+            .then(artOutline(shape))
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { o ->
                     val side = if (o.x < size.width / 2f) -1 else 1
@@ -782,3 +787,20 @@ private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size
 }
 
 
+
+
+/** The cover's outline, from Settings: width, opacity, and colour (automatic, white, black or the cover's own). */
+@Composable
+private fun artOutline(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val w = GlassSettings["artEdge"]
+    if (w <= 0) return Modifier
+    val a = GlassSettings["artEdgeAlpha"] / 100f
+    val dark = LocalGlass.current == GlassMode.Dark
+    val col = when (GlassSettings["artEdgeColor"]) {
+        1 -> Color.White
+        2 -> Color.Black
+        3 -> LocalSongTheme.current?.glowColor() ?: Pal.Line
+        else -> if (dark) Color.White else if (LocalGlass.current == GlassMode.Light) Color.White else Pal.Line
+    }
+    return Modifier.border(w.dp, col.copy(alpha = col.alpha * a), shape)
+}
