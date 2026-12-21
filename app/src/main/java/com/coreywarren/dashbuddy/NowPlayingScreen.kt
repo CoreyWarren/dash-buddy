@@ -165,6 +165,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     }
 
     fun playPause() {
+        DebugLog.log("ui", "play/pause pressed: connected=${c != null} " + DebugLog.describe(c))
         val cc = c ?: return
         // After an error or at the end, the player has to be woken up before it will play again.
         if (!cc.isPlaying) {

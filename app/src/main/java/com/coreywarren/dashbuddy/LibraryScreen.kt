@@ -654,6 +654,39 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Chip("Vibrate on speed change", Hub.vibrate, Modifier.fillMaxWidth()) { Hub.vibrate = !Hub.vibrate; Hub.save(ctx) }
                 }
+                // Debug log: record 10 seconds of everything, then copy or share it.
+                run {
+                    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                    var copied by remember { mutableStateOf("") }
+                    Panel(Pal.Amber) {
+                        Cond("Debug log", 21.sp, color = Pal.Ink)
+                        Spacer(Modifier.height(6.dp))
+                        if (DebugLog.recording) {
+                            DButton({}, Modifier.fillMaxWidth(), bg = Pal.Red, fg = Pal.White, border = Pal.Red) {
+                                Cond("Recording… ${DebugLog.secondsLeft} s · go try to play", 18.sp)
+                            }
+                        } else {
+                            DButton({ copied = ""; DebugLog.record(ctx) }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) {
+                                Cond("Record 10 seconds", 19.sp)
+                            }
+                        }
+                        val report = DebugLog.report
+                        if (report.isNotBlank() && !DebugLog.recording) {
+                            Body("Done · ${report.lines().size} lines saved", 15.sp, Modifier.padding(top = 8.dp), color = Pal.GreenInk)
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(report)); copied = "Copied" }, Modifier.weight(1f), minHeight = 44.dp) {
+                                    Cond(copied.ifBlank { "Copy log" }, 17.sp)
+                                }
+                                DButton({ DebugLog.share(ctx, report) }, Modifier.weight(1f), minHeight = 44.dp) { Cond("Share", 17.sp) }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        DButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(DebugLog.recent(ctx))); copied = "Copied recent" }, Modifier.fillMaxWidth(), minHeight = 44.dp) {
+                            Cond("Copy recent log without recording", 17.sp)
+                        }
+                    }
+                }
                 // Last crash, if any, so it can be sent for fixing.
                 val crashFile = java.io.File(ctx.filesDir, "crash.txt")
                 var crash by remember { mutableStateOf(if (crashFile.exists()) crashFile.readText() else "") }

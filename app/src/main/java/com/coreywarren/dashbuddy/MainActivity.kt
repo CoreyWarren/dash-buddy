@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        DebugLog.log("app", "screen started")
         attempts = 0
         connect()
     }
@@ -119,10 +120,12 @@ class MainActivity : ComponentActivity() {
     private fun connect() {
         future?.let { MediaController.releaseFuture(it) }
         attempts++
+        DebugLog.log("link", "connecting (try $attempts)")
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val f = MediaController.Builder(this, token)
             .setListener(object : MediaController.Listener {
                 override fun onDisconnected(controller: MediaController) {
+                    DebugLog.log("link", "disconnected from the player")
                     if (this@MainActivity.controller === controller) {
                         this@MainActivity.controller = null
                         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) main.post { connect() }
@@ -135,7 +138,10 @@ class MainActivity : ComponentActivity() {
         f.addListener({
             if (future !== f) return@addListener
             val result = runCatching { f.get() }
-            result.onSuccess { controller = it; PlayerLink.problem = ""; attempts = 0 }
+            result.onSuccess {
+                controller = it; PlayerLink.controller = it; PlayerLink.problem = ""; attempts = 0
+                DebugLog.log("link", "connected to the player (try $thisTry): " + DebugLog.describe(it))
+            }
             result.onFailure { e -> failed(e) }
         }, ContextCompat.getMainExecutor(this))
         // A connection that never answers counts as a failure too.
@@ -146,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
     private fun failed(e: Throwable) {
         val cause = generateSequence(e) { it.cause }.last()
+        DebugLog.log("link", "connection failed (try $attempts): $cause")
         PlayerLink.problem = "Can't reach the player: " + (cause.message ?: cause.javaClass.simpleName)
         runCatching {
             java.io.File(filesDir, "crash.txt").writeText(
@@ -164,7 +171,9 @@ class MainActivity : ComponentActivity() {
     fun retryPlayer() { attempts = 0; PlayerLink.problem = ""; connect() }
 
     override fun onStop() {
+        DebugLog.log("app", "screen stopped")
         controller = null
+        PlayerLink.controller = null
         main.removeCallbacksAndMessages(null)
         future?.let { MediaController.releaseFuture(it) }
         future = null
@@ -175,6 +184,8 @@ class MainActivity : ComponentActivity() {
 /** Whether the screen could reach the background player. */
 object PlayerLink {
     var problem by mutableStateOf("")
+    /** The screen's connection to the player, for the debug log. */
+    var controller: MediaController? = null
 }
 
 /** What the player is doing right now, refreshed for the screen. */
@@ -322,6 +333,7 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
             }
             DButton(
                 onClick = {
+                    DebugLog.log("ui", "mini player play/pause: " + DebugLog.describe(c))
                     c?.let {
                         if (it.isPlaying) it.pause()
                         else {

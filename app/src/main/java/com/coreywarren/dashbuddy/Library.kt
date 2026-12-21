@@ -527,7 +527,8 @@ object Library {
         ts.groupBy { it.groupArtist }.toList().sortedBy { it.first.lowercase() }
 
     fun play(c: MediaController?, list: List<Track>, index: Int, shuffle: Boolean = false) {
-        val cc = c ?: return
+        DebugLog.log("ui", "play list size=${list.size} index=$index shuffle=$shuffle connected=${c != null} song=${list.getOrNull(index)?.title}")
+        val cc = c ?: run { DebugLog.log("ui", "play ignored: not connected to the player"); return }
         if (list.isEmpty()) return
         Hub.exitLoop()
         cc.shuffleModeEnabled = false
@@ -541,8 +542,10 @@ object Library {
         val from = (at - QueueOps.BACK).coerceAtLeast(0)
         val to = (at + QueueOps.CHUNK).coerceAtMost(order.size)
         QueueOps.reset(order, list, to, shuffle)
+        DebugLog.log("ui", "setMediaItems window=$from..$to start=${at - from} before: ${DebugLog.describe(cc)}")
         cc.setMediaItems(order.subList(from, to).map { it.toItem() }, at - from, 0L)
         cc.prepare()
         cc.play()
+        DebugLog.log("ui", "after play(): " + DebugLog.describe(cc))
     }
 }

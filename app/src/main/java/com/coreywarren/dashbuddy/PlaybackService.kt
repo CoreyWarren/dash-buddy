@@ -20,6 +20,11 @@ import com.google.common.util.concurrent.ListenableFuture
  * Also keeps playback inside the A–B loop and runs the count-in before repeats.
  */
 class PlaybackService : MediaSessionService() {
+    companion object {
+        /** The running player, for the debug log. */
+        var current: ExoPlayer? = null
+    }
+
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
@@ -89,9 +94,34 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        current = player
+        DebugLog.log("svc", "player service created")
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { DebugLog.log("svc", "state -> " + DebugLog.stateName(state) + " · " + DebugLog.describe(player)) }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                val why = when (reason) {
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "user"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "audio focus lost"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "headphones/Bluetooth disconnected"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "remote"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "end of song"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> "suppressed too long"
+                    else -> "reason $reason"
+                }
+                DebugLog.log("svc", "playWhenReady -> $playWhenReady ($why)")
+            }
+            override fun onPlaybackSuppressionReasonChanged(reason: Int) { DebugLog.log("svc", "suppression -> $reason") }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                DebugLog.log("svc", "queue changed: ${timeline.windowCount} songs (reason $reason)")
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                DebugLog.log("svc", "jump ${oldPosition.positionMs} -> ${newPosition.positionMs} (reason $reason)")
+            }
+        })
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A new song ends the loop; repeating the same song keeps it.
+                DebugLog.log("svc", "song -> ${mediaItem?.mediaMetadata?.title} (reason $reason) id=${mediaItem?.mediaId?.takeLast(70)}")
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) Hub.exitLoop()
                 // Long lists are handed over in parts; add the next part before it runs out.
                 runCatching { QueueOps.topUp(player) }
@@ -108,6 +138,7 @@ class PlaybackService : MediaSessionService() {
 
             // Keep the last playback error, shown in Settings, so it can be traced.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                DebugLog.log("svc", "PLAYER ERROR " + error.errorCodeName + ": " + generateSequence(error as Throwable) { it.cause }.joinToString(" <- ") { it.toString() })
                 runCatching {
                     java.io.File(filesDir, "crash.txt").writeText(
                         java.util.Date().toString() + " · playback error · Dash Buddy " +
@@ -127,12 +158,20 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+                    DebugLog.log("svc", "connection from ${controller.packageName}")
+                    return super.onConnect(session, controller)
+                }
+                override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+                    DebugLog.log("svc", "disconnected: ${controller.packageName}")
+                }
                 // Items arrive from the screen without their file address; rebuild it from the id.
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
+                    DebugLog.log("svc", "add items from ${controller.packageName}: ${mediaItems.size} (no title: ${mediaItems.count { it.mediaMetadata.title == null }}, no address: ${mediaItems.count { it.localConfiguration == null }})")
                     val byUri = if (mediaItems.any { it.mediaMetadata.title == null }) Library.tracks.associateBy { it.uri } else emptyMap()
                     val resolved = mediaItems.map { item ->
                         // Songs that arrive without their details get them back from the library.
@@ -155,11 +194,14 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        DebugLog.log("svc", "app swiped away; playing=${session?.player?.playWhenReady}")
         val p = session?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        DebugLog.log("svc", "player service destroyed")
+        current = null
         handler.removeCallbacks(loopWatch)
         handler.removeCallbacks(statTick)
         Stats.saveIfDirty()
