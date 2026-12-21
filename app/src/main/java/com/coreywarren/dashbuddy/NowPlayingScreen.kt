@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.layout.positionInRoot
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import kotlinx.coroutines.launch
 
 import androidx.compose.ui.draw.blur
@@ -562,6 +566,9 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                 alpha = 0.85f,
             )
             Box(Modifier.matchParentSize().background(if (LocalGlass.current == GlassMode.Dark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.28f)))
+            // The cover's colour field, drawn once for the whole page and slowly moving. The Play button and
+            // the seek bar show the very same field, lined up, as if seen through clearer glass.
+            LocalSongTheme.current?.let { th -> GlassField(th, Modifier.matchParentSize()) }
         }
         Column(Modifier.fillMaxSize()) {
         if (landscape) {
@@ -781,4 +788,21 @@ private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size
         }
         Ic(icon, size)
     }
+}
+
+
+@Composable
+private fun GlassField(theme: SongTheme, modifier: Modifier) {
+    val field = remember { NoiseBrush() }
+    val o = remember { FloatArray(2) }
+    val dark = LocalGlass.current == GlassMode.Dark
+    Box(
+        modifier
+            .onGloballyPositioned { val p = it.positionInRoot(); o[0] = p.x; o[1] = p.y }
+            .drawBehind {
+                val b = field.brush ?: return@drawBehind
+                if (field.update(theme, theme.glassField(), size.width, SHARED_FIELD_PX, SHARED_SEED, if (dark) 0.38f else 0.30f, Offset(o[0], o[1])))
+                    drawRect(b)
+            }
+    )
 }

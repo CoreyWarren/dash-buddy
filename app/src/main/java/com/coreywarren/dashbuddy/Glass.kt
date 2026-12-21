@@ -40,7 +40,7 @@ fun onGlass(c: Color): Color {
 }
 
 /** The pane's tint: clear for light glass, smoked for dark. */
-fun GlassMode.tint(): Color = if (this == GlassMode.Dark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f)
+fun GlassMode.tint(): Color = if (this == GlassMode.Dark) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.18f)
 
 /**
  * The Aero finish, drawn over the pane's fill and under its icon:
@@ -51,12 +51,12 @@ fun GlassMode.tint(): Color = if (this == GlassMode.Dark) Color.Black.copy(alpha
 fun Modifier.glassFinish(mode: GlassMode, pressed: State<Boolean>, glow: Color, radius: Dp = GlassRadius): Modifier = drawWithContent {
     val r = radius.toPx()
     val dark = mode == GlassMode.Dark
-    // Reflection: a broad diagonal sheen, then a thin brighter streak, as on Aero window frames.
+    // Reflection: a faint diagonal sheen across the pane, as on Aero window frames.
     drawRoundRect(
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.16f else 0.30f),
-            0.42f to Color.White.copy(alpha = if (dark) 0.05f else 0.08f),
-            0.43f to Color.White.copy(alpha = 0f),
+            0f to Color.White.copy(alpha = if (dark) 0.09f else 0.16f),
+            0.42f to Color.White.copy(alpha = if (dark) 0.03f else 0.05f),
+            0.44f to Color.White.copy(alpha = 0f),
             1f to Color.White.copy(alpha = 0f),
             start = Offset(0f, 0f), end = Offset(size.width * 0.75f, size.height * 1.4f),
         ),
@@ -72,9 +72,15 @@ fun Modifier.glassFinish(mode: GlassMode, pressed: State<Boolean>, glow: Color, 
         )
     }
     drawContent()
+    // Edge: light catching the top-left of the glass and fading away round the pane, no hard outline.
     val w = 1.dp.toPx()
-    drawRoundRect(Color.White.copy(alpha = if (dark) 0.35f else 0.70f), topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(r), style = Stroke(w))
-    drawRoundRect(Color.Black.copy(alpha = if (dark) 0.35f else 0.12f), topLeft = Offset(-w / 2, -w / 2), size = Size(size.width + w, size.height + w), cornerRadius = CornerRadius(r + w / 2), style = Stroke(w))
+    drawRoundRect(
+        Brush.linearGradient(
+            listOf(Color.White.copy(alpha = if (dark) 0.22f else 0.38f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = if (dark) 0.08f else 0.14f)),
+            start = Offset(0f, 0f), end = Offset(size.width, size.height),
+        ),
+        topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(r), style = Stroke(w),
+    )
 }
 
 /** The lightest of the current cover colours, for glows. */

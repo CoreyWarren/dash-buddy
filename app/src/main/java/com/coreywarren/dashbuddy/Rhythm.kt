@@ -67,6 +67,7 @@ object Rhythm {
     private var nextBeat = 0f // frame index where the next beat is expected
     private var lastOnset = 0f
     private var lastOnsetFrame = -10L
+    private var lastBeatHit = 0f
 
     @Synchronized
     fun configure(sampleRateHz: Int, channelCount: Int, enc: Int) {
@@ -85,7 +86,7 @@ object Rhythm {
         prevMag.fill(0f)
         env.fill(0f); envLen = 0; envPos = 0; frames = 0
         fluxMean = 0f; fluxMax = 1e-3f
-        lastTempoFrame = 0; beatFrames = 0f; nextBeat = 0f
+        lastTempoFrame = 0; beatFrames = 0f; nextBeat = 0f; lastBeatHit = 0f
         pulse = 0f; bpm = 0f; confidence = 0f; activity = 0f
     }
 
@@ -151,15 +152,30 @@ object Rhythm {
         if (confidence > 0.35f && beatFrames > 0f) {
             // Keep the expected beat moving forward.
             while (nextBeat < f - beatFrames * 0.5f) nextBeat += beatFrames
-            val off = abs(f - nextBeat)
-            val near = off < max(2f, fps * 0.07f)
+            val off = f - nextBeat
+            // Live music drifts: accept hits within about 15% of a beat either side of where we expected one.
+            val window = max(2f, beatFrames * 0.15f)
             if (isPeak) {
                 lastOnsetFrame = frames
-                if (near) {
+                if (abs(off) < window) {
                     hit = 0.55f + 0.45f * onset
-                    nextBeat = nextBeat * 0.7f + f * 0.3f + beatFrames // nudge the grid towards real hits
+                    // Follow the drift: pull the beat grid towards the real hit (phase), and let the
+                    // beat length lean towards the gap since the last on-beat hit (tempo), a little at a time.
+                    val sinceLast = f - lastBeatHit
+                    if (lastBeatHit > 0f) {
+                        val beats = (sinceLast / beatFrames).let { kotlin.math.round(it) }.coerceAtLeast(1f)
+                        val measured = sinceLast / beats
+                        if (abs(measured - beatFrames) < beatFrames * 0.12f) beatFrames = beatFrames * 0.85f + measured * 0.15f
+                    }
+                    lastBeatHit = f
+                    nextBeat = f + beatFrames
+                } else if (abs(off) < beatFrames * 0.3f) {
+                    // A bit further out: probably still the beat, just late or early. Smaller pulse,
+                    // and nudge the grid halfway towards it.
+                    hit = 0.35f + 0.3f * onset
+                    nextBeat += off * 0.5f
                 } else {
-                    hit = 0.18f * onset // off-beat sounds barely count
+                    hit = 0.15f * onset // off-beat sounds barely count
                 }
             }
             pulse = max(pulse * exp(-1f / (fps * 0.12f)), hit)
@@ -201,7 +217,12 @@ object Rhythm {
         confidence = confidence * 0.6f + conf * 0.4f
         if (bestLag > 0 && conf > 0.2f) {
             // Refine to a fractional lag for a steadier beat length.
-            beatFrames = if (beatFrames == 0f) bestLag.toFloat() else beatFrames * 0.7f + bestLag * 0.3f
+            beatFrames = when {
+                beatFrames == 0f -> bestLag.toFloat()
+                abs(bestLag - beatFrames) < beatFrames * 0.08f -> beatFrames * 0.85f + bestLag * 0.15f // small drift: follow gently
+                conf > 0.5f -> bestLag.toFloat() // a clear new tempo: switch
+                else -> beatFrames // unclear: keep what we have
+            }
             bpm = fps * 60f / beatFrames
             if (nextBeat == 0f) nextBeat = frames.toFloat() + beatFrames
         } else if (confidence < 0.2f) {

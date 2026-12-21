@@ -171,12 +171,12 @@ fun PrecisionSeekBar(
             // track (in Glass: a recessed see-through tube)
             if (glass) {
                 val r8 = 7.dp.toPx()
-                drawRoundRect(if (darkGlass) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.30f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
+                drawRoundRect(if (darkGlass) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.22f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
                 drawRoundRect(
                     Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent), startY = cy - r8, endY = cy),
                     Offset(padPx, cy - r8), Size(trackW, r8), CornerRadius(r8),
                 )
-                drawRoundRect(Color.White.copy(alpha = if (darkGlass) 0.35f else 0.7f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
+                drawRoundRect(Color.White.copy(alpha = if (darkGlass) 0.12f else 0.25f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
             } else drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
             // loop range
             if (a != null && rangeEnd != null && duration > 0) {
@@ -189,7 +189,9 @@ fun PrecisionSeekBar(
             if (songTheme != null && Hub.themeSeek) {
                 val fb = seekField.brush
                 // Along the bar: the pattern is sized to the bar's length so colours flow down it.
-                if (fb != null && seekField.update(songTheme, songTheme.seek(), trackW, trackW / 5f, Offset(3.1f, 7.7f), 1f))
+                val okField = fb != null && (if (glass) seekField.update(songTheme, songTheme.glassField().map { shade(it, songTheme.seekK(), 0.72f) }, trackW, SHARED_FIELD_PX, SHARED_SEED, 1f, Offset(seekOrigin[0], seekOrigin[1]))
+                    else seekField.update(songTheme, songTheme.seek(), trackW, trackW / 5f, Offset(3.1f, 7.7f), 1f))
+                if (okField && fb != null)
                     drawRoundRect(fb, Offset(padPx, cy - r5), played, CornerRadius(r5))
                 else drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
             }

@@ -211,6 +211,13 @@ fun Color.atMost(maxLum: Float): Color {
 
 fun Color.inverted() = Color(1f - red, 1f - green, 1f - blue, alpha)
 
+/** More (s > 1) or less colourful, keeping brightness; a touch more contrast too. */
+fun Color.saturated(s: Float): Color {
+    val l = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    fun ch(v: Float) = (0.5f + ((l + (v - l) * s) - 0.5f) * (1f + (s - 1f) * 0.25f)).coerceIn(0f, 1f)
+    return Color(ch(red), ch(green), ch(blue), alpha)
+}
+
 /** How loud the music is right now (0 to 1), smoothed; set by the player. */
 object Loudness {
     @Volatile var level = 0f
@@ -237,14 +244,21 @@ class SongTheme(
     val time: State<Float>,
     val loud: State<Float>,
 ) {
-    private fun pulse() = 1f + (Hub.themeLoudBoost / 100f) * loud.value
-    /** Strengths for each part (1.0 = 100%), raised by the music's loudness if that's on. */
-    fun playK() = Hub.playStrength / 100f * pulse()
-    fun buttonK() = Hub.themeStrength / 100f * pulse()
-    fun seekK() = Hub.seekStrength / 100f * pulse()
+    /** On a beat (or a loud moment) the colours get richer, not lighter: saturation goes up. */
+    private fun pulseSat() = 1f + (Hub.themeLoudBoost / 100f) * loud.value * 0.9f
+    /** Strengths for each part (1.0 = 100%). */
+    fun playK() = Hub.playStrength / 100f
+    fun buttonK() = Hub.themeStrength / 100f
+    fun seekK() = Hub.seekStrength / 100f
     @Deprecated("use buttonK") fun strength() = buttonK()
 
-    private fun base(invert: Boolean) = cols.take(count).map { it.value }.map { if (invert) it.inverted() else it }
+    private fun base(invert: Boolean): List<Color> {
+        val s = pulseSat()
+        return cols.take(count).map { it.value }.map { if (invert) it.inverted() else it }.map { if (s > 1.001f) it.saturated(s) else it }
+    }
+
+    /** The colours for the shared glass field: the cover's own colours (richer on beats). */
+    fun glassField(): List<Color> = base(false)
 
     /** The Play button's colours (the shadow under its symbol keeps it readable). */
     fun fill(invert: Boolean = false): List<Color> = base(invert).map { shade(it, playK(), 0.45f) }
@@ -337,7 +351,7 @@ fun rememberSongTheme(stored: List<Int>?): SongTheme? {
             val now = Loudness.level
             if (Hub.pulseMode == 0) {
                 // Beats: snap up on a hit, fade after it, and give the colour field a little shove.
-                if (now > loud.floatValue + 0.25f) time.floatValue += 0.35f * now * (Hub.themeLoudBoost / 100f).coerceAtMost(2f)
+                if (now > loud.floatValue + 0.25f) time.floatValue += 0.12f * now * (Hub.themeLoudBoost / 100f).coerceAtMost(2f)
                 loud.floatValue = max(now, loud.floatValue * 0.86f)
             } else {
                 loud.floatValue = loud.floatValue * 0.6f + now * 0.4f
@@ -358,6 +372,7 @@ fun rememberSongTheme(stored: List<Int>?): SongTheme? {
 
 private const val NOISE_SRC = """
 uniform float2 size;
+uniform float2 origin;
 uniform float2 seed;
 uniform float time;
 uniform float detail;
@@ -402,7 +417,7 @@ float snoise(float2 v) {
 half4 main(float2 xy) {
     // Coordinates follow the element itself: one unit = its height, so the pattern fits each
     // button (and runs along the seek bar), and [seed] gives each element its own patch.
-    float2 p = xy / size.y * detail + seed;
+    float2 p = (xy + origin) / size.y * detail + seed;
     // A slow drift along the element plus a gentle sway: no looping, no sliding back and forth.
     float2 drift = float2(time * 0.06, 0.35 * sin(time * 0.045));
     float2 q = float2(snoise(p * 0.6 + drift), snoise(p * 0.6 + float2(4.1, 2.7) - drift));
@@ -432,7 +447,7 @@ class NoiseBrush {
      * Sets this frame's colours and opacity for an element of [w]×[h] pixels. [seed] picks this
      * element's own patch of pattern. Returns false if the field isn't available.
      */
-    fun update(theme: SongTheme, colors: List<Color>, w: Float, h: Float, seed: Offset, alpha: Float): Boolean {
+    fun update(theme: SongTheme, colors: List<Color>, w: Float, h: Float, seed: Offset, alpha: Float, origin: Offset = Offset.Zero): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 33) return false
         val sh = shader as? android.graphics.RuntimeShader ?: return false
         val n = colors.size.coerceIn(1, 5)
@@ -445,6 +460,7 @@ class NoiseBrush {
         val (detail, warp, fine) = when (Hub.themeDetail) { 2 -> Triple(1.35f, 1.5f, 0.35f); 1 -> Triple(0.9f, 1.0f, 0.18f); else -> Triple(0.6f, 0.6f, 0f) }
         sh.setFloatUniform("size", w.coerceAtLeast(1f), h.coerceAtLeast(1f))
         sh.setFloatUniform("seed", seed.x, seed.y)
+        sh.setFloatUniform("origin", origin.x, origin.y)
         sh.setFloatUniform("time", theme.time.value)
         sh.setFloatUniform("detail", detail)
         sh.setFloatUniform("warp", warp)
@@ -460,6 +476,10 @@ class NoiseBrush {
         return true
     }
 }
+
+/** The shared glass field's scale and starting point (the backdrop, Play button and seek bar all use these). */
+const val SHARED_FIELD_PX = 620f
+val SHARED_SEED = Offset(2.3f, 5.9f)
 
 /** Remembers where an element is on screen, for the shared pattern. */
 private fun Modifier.trackOrigin(holder: FloatArray): Modifier = this.onGloballyPositioned {
@@ -484,17 +504,19 @@ fun Modifier.themeOutline(theme: SongTheme, pressed: State<Boolean>, width: Dp =
 }
 
 /** The Play button: the colour field (or, on older phones, the moving bands with glows). */
-fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = composed {
+fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp, shared: Boolean = false): Modifier = composed {
     val o = remember { FloatArray(2) }
     val field = remember { NoiseBrush() }
     trackOrigin(o).drawWithCache {
         val r = radius.toPx()
         onDrawBehind {
             val inv = pressed.value && Hub.themeInvertPress
-            val cols = theme.fill(inv)
+            val cols = if (shared) theme.glassField().map { shade(it, theme.playK(), 0.45f) } else theme.fill(inv)
             val origin = Offset(o[0], o[1])
             val b = field.brush
-            if (b != null && field.update(theme, cols, size.width, size.height, Offset(o[0] / 97f, o[1] / 113f), 1f)) {
+            val ok = b != null && (if (shared) field.update(theme, cols, size.width, SHARED_FIELD_PX, SHARED_SEED, 1f, origin)
+                else field.update(theme, cols, size.width, size.height, Offset(o[0] / 97f, o[1] / 113f), 1f))
+            if (ok && b != null) {
                 drawRoundRect(b, cornerRadius = CornerRadius(r))
             } else {
                 drawRoundRect(theme.brush(cols, origin), cornerRadius = CornerRadius(r))

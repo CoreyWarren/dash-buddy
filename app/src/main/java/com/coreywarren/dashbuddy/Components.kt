@@ -74,11 +74,9 @@ fun DButton(
     val glow = theme?.glowColor() ?: Color(0xFF9ED8FF)
     val themed = when {
         // Glass: thin see-through panes. The Play button keeps its colour field, seen through the glass.
-        glass != GlassMode.None && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed, GlassRadius).graphicsLayer { alpha = 0.92f }
-            else Modifier.background(Color.Black.copy(alpha = 0.55f))).glassFinish(glass, pressed, glow)
-        glass != GlassMode.None && bg == Pal.Card -> Modifier.background(glass.tint())
-            .then(if (theme != null && Hub.themeButtons) Modifier.themeWash(theme, pressed, GlassRadius) else Modifier)
-            .glassFinish(glass, pressed, glow)
+        glass != GlassMode.None && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed, GlassRadius, shared = true)
+            else Modifier.background(Color.Black.copy(alpha = 0.45f))).glassFinish(glass, pressed, glow)
+        glass != GlassMode.None && bg == Pal.Card -> Modifier.background(glass.tint()).glassFinish(glass, pressed, glow)
         glass != GlassMode.None -> Modifier.background(fill.copy(alpha = 0.55f)).glassFinish(glass, pressed, glow)
         theme == null -> Modifier.background(fill)
         bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
@@ -152,7 +150,7 @@ fun ScreenHeader(
             Cond(title, 26.sp, Modifier.weight(1f).padding(start = 4.dp), color = onGlass(Pal.Ink))
             if (right != null) Row(verticalAlignment = Alignment.CenterVertically) { right() }
         }
-        Box(Modifier.fillMaxWidth().height(4.dp).background(Pal.Red))
+        if (LocalGlass.current == GlassMode.None) Box(Modifier.fillMaxWidth().height(4.dp).background(Pal.Red))
     }
 }
 
