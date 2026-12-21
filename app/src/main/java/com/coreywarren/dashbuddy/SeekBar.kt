@@ -87,7 +87,9 @@ fun PrecisionSeekBar(
     val density = LocalDensity.current
     val view = LocalView.current
     val songTheme = LocalSongTheme.current
-    val glass = LocalGlass.current
+    val glassMode = LocalGlass.current
+    val glass = glassMode != GlassMode.None
+    val darkGlass = glassMode == GlassMode.Dark
     val seekField = remember { NoiseBrush() }
     val seekOrigin = remember { FloatArray(2) }
     val tm = rememberTextMeasurer()
@@ -168,13 +170,13 @@ fun PrecisionSeekBar(
             val r5 = 5.dp.toPx()
             // track (in Glass: a recessed see-through tube)
             if (glass) {
-                val r8 = 8.dp.toPx()
-                drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
+                val r8 = 7.dp.toPx()
+                drawRoundRect(if (darkGlass) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.30f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent), startY = cy - r8, endY = cy),
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent), startY = cy - r8, endY = cy),
                     Offset(padPx, cy - r8), Size(trackW, r8), CornerRadius(r8),
                 )
-                drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
+                drawRoundRect(Color.White.copy(alpha = if (darkGlass) 0.35f else 0.7f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
             } else drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
             // loop range
             if (a != null && rangeEnd != null && duration > 0) {
@@ -195,7 +197,7 @@ fun PrecisionSeekBar(
             // Glass: a shine along the top of the filled part.
             if (glass && thumbX > padPx) {
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.05f)), startY = cy - r5, endY = cy),
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0f)), startY = cy - r5, endY = cy),
                     Offset(padPx, cy - r5), Size(thumbX - padPx, r5), CornerRadius(r5),
                 )
             }

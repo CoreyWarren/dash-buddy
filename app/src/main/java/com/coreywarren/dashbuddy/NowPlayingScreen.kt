@@ -105,7 +105,25 @@ import kotlin.math.max
 fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val colors = if (Hub.coverTheme && s.mediaId.isNotBlank()) ThemeStore.get(s.mediaId) else null
     val theme = rememberSongTheme(colors)
-    androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme, LocalGlass provides (Hub.npStyle == 1)) {
+    // Glass: smoked dark over dark covers, clear over light ones (judged from the cover's saved colours).
+    val glassMode = when {
+        Hub.npStyle != 1 -> GlassMode.None
+        else -> {
+            val st = colors
+            val n = st?.firstOrNull() ?: 0
+            if (st != null && n in 1..5) {
+                val cs = st.subList(1, 1 + n); val ws = st.drop(1 + n).take(n)
+                var lum = 0f; var tot = 0f
+                cs.forEachIndexed { i, c ->
+                    val w = (ws.getOrNull(i) ?: 1).toFloat()
+                    val r = ((c shr 16) and 255) / 255f; val g = ((c shr 8) and 255) / 255f; val b = (c and 255) / 255f
+                    lum += (0.2126f * r + 0.7152f * g + 0.0722f * b) * w; tot += w
+                }
+                if (lum / tot.coerceAtLeast(1f) < 0.42f) GlassMode.Dark else GlassMode.Light
+            } else GlassMode.Light
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme, LocalGlass provides glassMode) {
         NowPlayingContent(c, s, onBack)
     }
 }
@@ -247,7 +265,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         Cond(
             s.title.ifBlank { "Untitled" }, 28.sp,
             Modifier.fillMaxWidth().marquee().pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
-            color = Pal.Ink,
+            color = onGlass(Pal.Ink),
         )
         if (showMenu) {
             if (cur != null) SongMenu(cur, c, onDismiss = { showMenu = false }, onFixCredits = null) else showMenu = false
@@ -270,10 +288,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                         onLongPress = { showArtistMenu = true },
                     )
                 },
-                color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = onGlass(Pal.Dim), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (s.album.isNotBlank()) {
-                Text("  ·  ", color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1)
+                Text("  ·  ", color = onGlass(Pal.Dim), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1)
                 Text(
                     s.album,
                     Modifier.pointerInput(s.mediaId) {
@@ -282,7 +300,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                             onLongPress = { showAlbumMenu = true },
                         )
                     },
-                    color = Pal.Blue, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = onGlass(Pal.Blue), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -294,11 +312,11 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             onRelease = { seek(it) },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Cond(fmt(pos, 2), 26.sp, color = Pal.Ink)
+            Cond(fmt(pos, 2), 26.sp, color = onGlass(Pal.Ink))
             Spacer(Modifier.weight(1f))
             if (Hub.countShown > 0) Cond("${Hub.countShown}", 32.sp, color = Pal.GreenInk)
             Spacer(Modifier.weight(1f))
-            Cond("-" + fmt(dur - pos), 22.sp, color = Pal.Dim)
+            Cond("-" + fmt(dur - pos), 22.sp, color = onGlass(Pal.Dim))
         }
         // Messages appear only when there's something to say, so the buttons stay put.
         if (say.isNotBlank()) Body(say, 14.sp, Modifier.padding(top = 2.dp), maxLines = 2)
@@ -543,7 +561,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                 contentScale = ContentScale.Crop,
                 alpha = 0.85f,
             )
-            Box(Modifier.matchParentSize().background(Color.White.copy(alpha = 0.28f)))
+            Box(Modifier.matchParentSize().background(if (LocalGlass.current == GlassMode.Dark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.28f)))
         }
         Column(Modifier.fillMaxSize()) {
         if (landscape) {

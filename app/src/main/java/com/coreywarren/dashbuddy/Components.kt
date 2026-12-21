@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.ui.draw.shadow
 
 import androidx.compose.foundation.basicMarquee
@@ -69,34 +71,27 @@ fun DButton(
     // No outlines: a plain white button becomes light grey so it still stands out from the page.
     val fill = if (bg == Pal.White) Pal.Card else bg
     val glass = LocalGlass.current
+    val glow = theme?.glowColor() ?: Color(0xFF9ED8FF)
     val themed = when {
-        // Glass: see-through frosted panels; the Play button keeps its colour field (or black glass).
-        glass && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed) else Modifier.background(
-            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A3F47), Pal.Ink))
-        )).glassFinish(pressed, strongShine = true)
-        glass && bg == Pal.Card -> Modifier.background(Color.White.copy(alpha = 0.32f))
-            .then(if (theme != null && Hub.themeButtons) Modifier.themeWash(theme, pressed) else Modifier)
-            .glassFinish(pressed)
-        glass -> Modifier.background(fill.copy(alpha = 0.6f)).glassFinish(pressed)
+        // Glass: thin see-through panes. The Play button keeps its colour field, seen through the glass.
+        glass != GlassMode.None && bg == Pal.Ink -> (if (theme != null && Hub.themePlay) Modifier.themeFill(theme, pressed, GlassRadius).graphicsLayer { alpha = 0.92f }
+            else Modifier.background(Color.Black.copy(alpha = 0.55f))).glassFinish(glass, pressed, glow)
+        glass != GlassMode.None && bg == Pal.Card -> Modifier.background(glass.tint())
+            .then(if (theme != null && Hub.themeButtons) Modifier.themeWash(theme, pressed, GlassRadius) else Modifier)
+            .glassFinish(glass, pressed, glow)
+        glass != GlassMode.None -> Modifier.background(fill.copy(alpha = 0.55f)).glassFinish(glass, pressed, glow)
         theme == null -> Modifier.background(fill)
         bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
         bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed)
         else -> Modifier.background(fill)
     }
-    // Glass buttons cast a soft shadow; the Play button glows in the cover's lightest colour.
-    val lift = when {
-        !glass -> Modifier
-        bg == Pal.Ink -> {
-            val glow = theme?.glowColor() ?: Color.White
-            Modifier.shadow(10.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
-        }
-        else -> Modifier.shadow(3.dp, shape, clip = false)
-    }
+    val lift: Modifier = Modifier
+    val ink = if (glass == GlassMode.Dark && fg == Pal.Ink) Color.White else fg
     Row(
         modifier
             .heightIn(min = minHeight)
             .then(lift)
-            .clip(shape)
+            .clip(if (glass != GlassMode.None) RoundedCornerShape(GlassRadius) else shape)
             .then(themed)
             .combinedClickable(
                 interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current,
@@ -107,7 +102,7 @@ fun DButton(
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides fg) { content() }
+        CompositionLocalProvider(LocalContentColor provides ink) { content() }
     }
 }
 
@@ -138,7 +133,7 @@ fun IconBtn(v: ImageVector, desc: String, size: Dp = 28.dp, onClick: () -> Unit)
             .clickable(role = Role.Button, onClickLabel = desc, onClick = onClick)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
-    ) { Icon(v, null, Modifier.size(size), tint = Pal.Ink) }
+    ) { Icon(v, null, Modifier.size(size), tint = onGlass(Pal.Ink)) }
 }
 
 /** Screen title with the red rule underneath. */
@@ -154,7 +149,7 @@ fun ScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (left != null) left() else Box(Modifier.width(10.dp))
-            Cond(title, 26.sp, Modifier.weight(1f).padding(start = 4.dp), color = Pal.Ink)
+            Cond(title, 26.sp, Modifier.weight(1f).padding(start = 4.dp), color = onGlass(Pal.Ink))
             if (right != null) Row(verticalAlignment = Alignment.CenterVertically) { right() }
         }
         Box(Modifier.fillMaxWidth().height(4.dp).background(Pal.Red))
