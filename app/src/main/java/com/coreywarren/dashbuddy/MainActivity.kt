@@ -1,6 +1,7 @@
 package com.coreywarren.dashbuddy
 
 import android.content.ComponentName
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -73,7 +74,20 @@ class MainActivity : ComponentActivity() {
         Stats.init(this)
         Credits.init(this)
         Library.init(this)
+        handleIntent(intent)
         setContent { DashTheme { App(controller) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** A link shared from YouTube or YouTube Music opens the import screen. */
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        if (i.action == Intent.ACTION_SEND) YtImport.openWith(i.getStringExtra(Intent.EXTRA_TEXT))
+        else if (i.getBooleanExtra("openImport", false)) YtImport.open = true
     }
 
     override fun onStart() {
@@ -167,7 +181,9 @@ fun App(c: MediaController?) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
             val holder = rememberSaveableStateHolder()
-            holder.SaveableStateProvider(tab.name) {
+            if (YtImport.open) {
+                ImportScreen(onClose = { YtImport.open = false; tab = Tab.Library })
+            } else holder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
                     Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })

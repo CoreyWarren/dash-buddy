@@ -3,7 +3,7 @@
 Ideas we've agreed are worth building, roughly in order.
 
 ## Next up
-0. **YouTube Music import** is being built first (see 5).
+0. **YouTube Music import** first version shipped in 0.1.8; next: square-cropped covers, cover previews in the list.
 1. **Inbox** – watch Download (and Seal's download folder) for new songs; tag them as an album, playlist or loose tracks, then copy or move them into the library in one step.
 2. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC and WAV tags so other players see them (credits are app-only for now).
 3. **Queue** – like YouTube Music's, but cleaner: "Play next" stacks in order (each new Play next goes after the earlier ones, not in front of them), plus "Add to queue", drag to reorder, swipe to remove.
@@ -29,4 +29,5 @@ Ideas we've agreed are worth building, roughly in order.
 - 0.1.4 Back from Now Playing returns to the same album and scroll position
 - 0.1.5 Songs first, sorting and play counts, credits editor with drag and drop, noticed names
 - 0.1.6 Cover thumbnails in lists, artwork-corner setting, Settings screen
+- 0.1.8 YouTube / YouTube Music import (share or paste a link)
 - 0.1.7 Now Playing fits down to Shuffle and Repeat; on-screen tips removed

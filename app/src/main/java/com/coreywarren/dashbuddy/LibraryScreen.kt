@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -332,6 +333,10 @@ private fun AddMusicPanel(onSongs: () -> Unit, onFolder: () -> Unit, onClose: ((
             DButton({ if (!Library.importing) onFolder() }, Modifier.weight(1f)) {
                 Ic(Icons.Filled.DriveFolderUpload, 22.dp); Cond("Pick a folder", 19.sp)
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        DButton({ YtImport.open = true }, Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red) {
+            Ic(Icons.Filled.SmartDisplay, 22.dp); Cond("From YouTube or YouTube Music", 19.sp)
         }
         if (Library.importStatus.isNotBlank()) {
             Body(Library.importStatus, 15.sp, Modifier.padding(top = 10.dp), color = Pal.Ink)

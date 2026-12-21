@@ -17,6 +17,13 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        // Pixel phones (GrapheneOS) are 64-bit ARM; one ABI keeps the APK much smaller.
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    // yt-dlp runs as bundled native binaries, which must be extracted at install.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     signingConfigs {
@@ -62,4 +69,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // yt-dlp + Python + FFmpeg for Android (YouTube import)
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }
