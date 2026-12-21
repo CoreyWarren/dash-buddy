@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.layout.positionInRoot
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
@@ -81,6 +85,8 @@ fun PrecisionSeekBar(
     val density = LocalDensity.current
     val view = LocalView.current
     val songTheme = LocalSongTheme.current
+    val seekField = remember { NoiseBrush() }
+    val seekOrigin = remember { FloatArray(2) }
     val tm = rememberTextMeasurer()
     var dragging by remember { mutableStateOf(false) }
     var dragPos by remember { mutableLongStateOf(0L) }
@@ -100,6 +106,7 @@ fun PrecisionSeekBar(
         modifier
             .fillMaxWidth()
             .height(64.dp)
+            .onGloballyPositioned { val p = it.positionInRoot(); seekOrigin[0] = p.x; seekOrigin[1] = p.y }
             .semantics {
                 contentDescription = "Playback position"
                 stateDescription = "${fmt(shown)} of ${fmt(duration)}"
@@ -166,7 +173,12 @@ fun PrecisionSeekBar(
             }
             // played part (in the cover's colours when themed)
             val played = Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5)
-            if (songTheme != null && Hub.themeSeek) drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            if (songTheme != null && Hub.themeSeek) {
+                val fb = seekField.brush
+                if (fb != null && seekField.update(songTheme, songTheme.seek(), Offset(seekOrigin[0], seekOrigin[1]), 1f, 120f))
+                    drawRoundRect(fb, Offset(padPx, cy - r5), played, CornerRadius(r5))
+                else drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            }
             else drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), played, CornerRadius(r5))
             // A and B markers
             fun marker(ms: Long, color: Color, label: String) {

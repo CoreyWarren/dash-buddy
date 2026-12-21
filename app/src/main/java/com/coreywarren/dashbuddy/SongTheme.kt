@@ -337,6 +337,100 @@ fun rememberSongTheme(stored: List<Int>?): SongTheme? {
     return if (base == null) null else SongTheme(cols, n, weights, time, loud)
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * The colour field: an animated noise map drawn on the graphics chip (Android 13 and up).
+ *
+ * A smooth random "height map" (fractal noise) is bent by two more noise maps that slowly drift,
+ * so the shapes keep swirling and never repeat. Each height range gets one cover colour, with the
+ * ranges sized by how much of the cover each colour covers, and soft edges between them. The field
+ * is placed by screen position, so every button and the seek bar are windows onto one surface.
+ * ---------------------------------------------------------------------------------------------- */
+
+private const val NOISE_SRC = """
+uniform float2 origin;
+uniform float time;
+uniform float scale;
+uniform float count;
+uniform float4 cuts;
+uniform float soft;
+uniform float alpha;
+layout(color) uniform half4 c0;
+layout(color) uniform half4 c1;
+layout(color) uniform half4 c2;
+layout(color) uniform half4 c3;
+layout(color) uniform half4 c4;
+
+float hash(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float a = hash(i);
+    float b = hash(i + float2(1.0, 0.0));
+    float c = hash(i + float2(0.0, 1.0));
+    float d = hash(i + float2(1.0, 1.0));
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbm(float2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = p * 2.03 + float2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+half4 main(float2 xy) {
+    float2 p = (xy + origin) / scale;
+    float2 q = float2(fbm(p + float2(0.0, time * 0.07)), fbm(p + float2(5.2, 1.3) - time * 0.06));
+    float2 r = float2(fbm(p + 3.0 * q + float2(1.7, 9.2) + time * 0.04), fbm(p + 3.0 * q + float2(8.3, 2.8) - time * 0.03));
+    float v = fbm(p + 2.6 * r);
+    v = clamp((v - 0.18) / 0.62, 0.0, 1.0);
+    half4 col = c0;
+    col = mix(col, c1, smoothstep(cuts.x - soft, cuts.x + soft, v) * step(1.5, count));
+    col = mix(col, c2, smoothstep(cuts.y - soft, cuts.y + soft, v) * step(2.5, count));
+    col = mix(col, c3, smoothstep(cuts.z - soft, cuts.z + soft, v) * step(3.5, count));
+    col = mix(col, c4, smoothstep(cuts.w - soft, cuts.w + soft, v) * step(4.5, count));
+    return half4(col.rgb * alpha, alpha);
+}
+"""
+
+/** One element's window onto the colour field. Null brush on phones older than Android 13. */
+class NoiseBrush {
+    private val shader: android.graphics.Shader? =
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { android.graphics.RuntimeShader(NOISE_SRC) }.getOrNull() else null
+    val brush: Brush? = shader?.let { androidx.compose.ui.graphics.ShaderBrush(it) }
+
+    /** Sets this frame's colours, position and opacity. Returns false if the field isn't available. */
+    fun update(theme: SongTheme, colors: List<Color>, origin: Offset, alpha: Float, scalePx: Float = 220f): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 33) return false
+        val sh = shader as? android.graphics.RuntimeShader ?: return false
+        val n = colors.size.coerceIn(1, 5)
+        val w0 = theme.weights.value.take(n).let { if (it.size == n) it else List(n) { 1f / n } }
+        val total = w0.sum().coerceAtLeast(0.001f)
+        val cuts = FloatArray(4) { 2f }
+        var acc = 0f
+        for (i in 0 until n - 1) { acc += w0[i] / total; cuts[i] = acc }
+        sh.setFloatUniform("origin", origin.x, origin.y)
+        sh.setFloatUniform("time", theme.time.value)
+        sh.setFloatUniform("scale", scalePx)
+        sh.setFloatUniform("count", n.toFloat())
+        sh.setFloatUniform("cuts", cuts[0], cuts[1], cuts[2], cuts[3])
+        sh.setFloatUniform("soft", 0.045f)
+        sh.setFloatUniform("alpha", alpha.coerceIn(0f, 1f))
+        for (i in 0 until 5) {
+            val c = colors[minOf(i, n - 1)]
+            sh.setColorUniform("c$i", android.graphics.Color.argb(1f, c.red, c.green, c.blue))
+        }
+        return true
+    }
+}
+
 /** Remembers where an element is on screen, for the shared pattern. */
 private fun Modifier.trackOrigin(holder: FloatArray): Modifier = this.onGloballyPositioned {
     val p = it.positionInRoot(); holder[0] = p.x; holder[1] = p.y
@@ -359,28 +453,35 @@ fun Modifier.themeOutline(theme: SongTheme, pressed: State<Boolean>, width: Dp =
     }
 }
 
-/** The Play button: the gradient with two soft glows wandering over it. */
+/** The Play button: the colour field (or, on older phones, the moving bands with glows). */
 fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = composed {
     val o = remember { FloatArray(2) }
+    val field = remember { NoiseBrush() }
     trackOrigin(o).drawWithCache {
         val r = radius.toPx()
         onDrawBehind {
             val inv = pressed.value && Hub.themeInvertPress
             val cols = theme.fill(inv)
             val origin = Offset(o[0], o[1])
-            drawRoundRect(theme.brush(cols, origin), cornerRadius = CornerRadius(r))
-            drawRoundRect(theme.glow(cols, origin, 0.55f, 0), cornerRadius = CornerRadius(r))
-            drawRoundRect(theme.glow(cols, origin, 0.4f, 1), cornerRadius = CornerRadius(r))
+            val b = field.brush
+            if (b != null && field.update(theme, cols, origin, 1f)) {
+                drawRoundRect(b, cornerRadius = CornerRadius(r))
+            } else {
+                drawRoundRect(theme.brush(cols, origin), cornerRadius = CornerRadius(r))
+                drawRoundRect(theme.glow(cols, origin, 0.55f, 0), cornerRadius = CornerRadius(r))
+                drawRoundRect(theme.glow(cols, origin, 0.4f, 1), cornerRadius = CornerRadius(r))
+            }
         }
     }
 }
 
 /**
- * Ordinary buttons: a wash of the colours over light grey. Its opacity rises with strength:
+ * Ordinary buttons: the colour field laid over light grey. Its opacity rises with strength:
  * about 10% at 100%, half at 300%, nearly solid at 500% (where the colours are also light).
  */
 fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = composed {
     val o = remember { FloatArray(2) }
+    val field = remember { NoiseBrush() }
     trackOrigin(o).drawWithCache {
         val r = radius.toPx()
         onDrawBehind {
@@ -389,8 +490,13 @@ fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 1
             val alpha = if (inv) 0.45f else (0.1f * k.toDouble().pow(1.45).toFloat()).coerceIn(0.03f, 0.92f)
             val cols = theme.wash(inv)
             val origin = Offset(o[0], o[1])
-            drawRoundRect(theme.brush(cols.map { it.copy(alpha = alpha) }, origin), cornerRadius = CornerRadius(r))
-            drawRoundRect(theme.glow(cols, origin, alpha * 0.8f, 0), cornerRadius = CornerRadius(r))
+            val b = field.brush
+            if (b != null && field.update(theme, cols, origin, alpha)) {
+                drawRoundRect(b, cornerRadius = CornerRadius(r))
+            } else {
+                drawRoundRect(theme.brush(cols.map { it.copy(alpha = alpha) }, origin), cornerRadius = CornerRadius(r))
+                drawRoundRect(theme.glow(cols, origin, alpha * 0.8f, 0), cornerRadius = CornerRadius(r))
+            }
         }
     }
 }
