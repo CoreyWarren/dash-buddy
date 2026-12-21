@@ -317,7 +317,6 @@ private fun AddMusicPanel(onSongs: () -> Unit, onFolder: () -> Unit, onClose: ((
             Cond("Add music", 24.sp, Modifier.weight(1f), color = Pal.GreenInk)
             if (onClose != null) IconBtn(Icons.Filled.Close, "Close", onClick = onClose)
         }
-        Body("Songs go into your ${Library.folderName().ifBlank { "music" }} folder.", 15.sp)
         SectionLabel("How to add them")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AddMode.entries.forEach { m ->
@@ -382,7 +381,7 @@ private fun SongsTools(
             }
         }
         if (suggestions.isNotEmpty()) {
-            SectionLabel("Names Dash Buddy noticed in your titles")
+            SectionLabel("Names in your titles")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 suggestions.forEach { sg ->
                     val open = openName == sg.name
@@ -409,12 +408,8 @@ private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> 
     val songs = sg.uris.mapNotNull { byUri[it] }
     var done by remember(sg.name) { mutableStateOf("") }
     Panel(Pal.Violet) {
-        Cond("“${sg.name}” is in ${songs.size} song titles", 21.sp, color = Pal.VioletInk, maxLines = 2)
-        Body(
-            (if (sg.played > 0) "You've played ${sg.played} of them. " else "") +
-                "It might be an artist, an album, a game or a group. Pick what fits, or ignore it.",
-            14.sp, Modifier.padding(vertical = 6.dp),
-        )
+        Cond("${sg.name} · ${songs.size} songs", 21.sp, color = Pal.VioletInk, maxLines = 2)
+        Spacer(Modifier.height(6.dp))
         songs.take(5).forEach { Body("• ${it.title}", 14.sp, maxLines = 1, color = Pal.Ink) }
         if (songs.size > 5) Body("and ${songs.size - 5} more", 14.sp)
         Spacer(Modifier.height(10.dp))

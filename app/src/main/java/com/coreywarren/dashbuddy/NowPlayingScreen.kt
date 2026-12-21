@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,11 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +91,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    var say by remember { mutableStateOf("Drag the circle. Move up or down while dragging for finer control.") }
+    var say by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<String?>(null) } // "A" or "B"
     var confirmMove by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
@@ -95,7 +102,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val artPick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val ok = runCatching { ArtStore.set(ctx, s.artKey, uri) }.isSuccess
-            say = if (ok) "Artwork saved for this album." else "Couldn't read that picture."
+            say = if (ok) "" else "Couldn't read that picture."
         }
     }
     val art by produceState<ImageBitmap?>(null, s.mediaId, s.artKey, ArtStore.version) {
@@ -152,7 +159,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         editing = null; menuLoop = null; confirmDelete = false
         c?.pause()
         seek(l.a)
-        say = "${l.name} loaded. Press play."
+        say = ""
     }
 
     val rangeEnd: Long? = when (Hub.mode) {
@@ -165,15 +172,24 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val pulseColor by pulse.animateColor(Pal.BlueTint, Pal.Range, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "setB")
 
     val controls: @Composable () -> Unit = {
-        Spacer(Modifier.height(12.dp))
-        Cond(s.title.ifBlank { "Untitled" }, 30.sp, color = Pal.Ink)
-        Body(s.artist, 18.sp, maxLines = 1)
-        Body(s.album, 15.sp, color = Pal.Blue, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        Cond(s.title.ifBlank { "Untitled" }, 28.sp, color = Pal.Ink)
+        // Artist and album on one line to save room.
+        Text(
+            buildAnnotatedString {
+                append(s.artist)
+                if (s.album.isNotBlank()) {
+                    append("  ·  ")
+                    withStyle(SpanStyle(color = Pal.Blue)) { append(s.album) }
+                }
+            },
+            color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
 
         PrecisionSeekBar(
             position = pos, duration = dur, a = Hub.a, b = Hub.b, rangeEnd = rangeEnd, vibrate = Hub.vibrate,
             onScrub = { c?.seekTo(it) },
-            onRelease = { seek(it); if (Hub.mode == LoopMode.SetB) say = "Needle at ${fmt(it, 2)}. Press Set B when this is the end point." },
+            onRelease = { seek(it) },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Cond(fmt(pos, 2), 26.sp, color = Pal.Ink)
@@ -182,27 +198,29 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Cond("-" + fmt(dur - pos), 22.sp, color = Pal.Dim)
         }
-        Body(say, 14.sp, Modifier.padding(top = 4.dp, bottom = 10.dp))
+        // Messages appear only when there's something to say, so the buttons stay put.
+        if (say.isNotBlank()) Body(say, 14.sp, Modifier.padding(top = 2.dp), maxLines = 2)
+        Spacer(Modifier.height(8.dp))
 
         // Previous, play, next
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DButton({
                 val cc = c ?: return@DButton
                 when {
-                    Hub.mode == LoopMode.Loop -> { seek(Hub.a ?: 0L); say = "Back to A." }
+                    Hub.mode == LoopMode.Loop -> { seek(Hub.a ?: 0L) }
                     pos > 3000 || !cc.hasPreviousMediaItem() -> seek(0)
                     else -> cc.seekToPreviousMediaItem()
                 }
-            }, Modifier.weight(1f), minHeight = 80.dp, desc = "Previous") { Ic(Icons.Filled.SkipPrevious, 38.dp) }
+            }, Modifier.weight(1f), minHeight = 72.dp, desc = "Previous") { Ic(Icons.Filled.SkipPrevious, 38.dp) }
             DButton(
-                { playPause() }, Modifier.weight(1.3f), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink, minHeight = 80.dp,
+                { playPause() }, Modifier.weight(1.3f), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink, minHeight = 72.dp,
                 desc = if (s.playing || Hub.counting) "Pause" else "Play",
                 onLongClick = { options = true },
             ) { Ic(if (s.playing || Hub.counting) Icons.Filled.Pause else Icons.Filled.PlayArrow, 46.dp) }
             DButton({
                 val cc = c ?: return@DButton
                 if (cc.hasNextMediaItem()) cc.seekToNextMediaItem() else say = "This is the last song in the queue."
-            }, Modifier.weight(1f), minHeight = 80.dp, desc = "Next") { Ic(Icons.Filled.SkipNext, 38.dp) }
+            }, Modifier.weight(1f), minHeight = 72.dp, desc = "Next") { Ic(Icons.Filled.SkipNext, 38.dp) }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -238,7 +256,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             LoopMode.Idle -> DButton(
                 {
                     Hub.a = pos; Hub.b = null; Hub.mode = LoopMode.SetB; editing = null
-                    say = "A set at ${fmt(pos, 2)}. Find the end point, then press Set B."
+                    say = ""
                 },
                 Modifier.fillMaxWidth(), onLongClick = { options = true },
             ) { Ic(Icons.Filled.RepeatOne, 26.dp); Cond("Set loop (A at needle)", 21.sp) }
@@ -252,18 +270,18 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     DButton({
                         val a = Hub.a ?: 0L
                         if (pos <= a + 50) {
-                            say = "B has to be after A. Move the needle past A first."
+                            say = "B has to be after A."
                         } else {
                             Hub.b = pos; Hub.mode = LoopMode.Loop
                             c?.pause(); seek(a)
-                            say = "Loop ready, " + String.format(Locale.US, "%.2f", (pos - a) / 1000.0) + " s long. Press play."
+                            say = ""
                         }
                     }, Modifier.weight(1f), bg = pulseColor, fg = Pal.BlueInk, border = Pal.Blue, onLongClick = { options = true }) {
                         Cond("Set B here", 21.sp)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                DButton({ Hub.exitLoop(); editing = null; say = "Loop off." }, Modifier.fillMaxWidth(), minHeight = 48.dp) {
+                DButton({ Hub.exitLoop(); editing = null; say = "" }, Modifier.fillMaxWidth(), minHeight = 48.dp) {
                     Cond("Cancel loop", 17.sp)
                 }
             }
@@ -285,22 +303,18 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                         val a = Hub.a; val b = Hub.b
                         if (a != null && b != null && s.mediaId.isNotEmpty()) {
                             val l = LoopStore.add(s.mediaId, a, b)
-                            say = "Saved as ${l.name}."
+                            say = ""
                         }
                     }, Modifier.weight(1f), onLongClick = { options = true }) {
                         Ic(Icons.Filled.BookmarkAdd, 24.dp); Cond("Save loop", 19.sp)
                     }
-                    DButton({ Hub.exitLoop(); editing = null; say = "Loop off." }, Modifier.weight(1f), onLongClick = { options = true }) {
+                    DButton({ Hub.exitLoop(); editing = null; say = "" }, Modifier.weight(1f), onLongClick = { options = true }) {
                         Ic(Icons.Filled.Close, 24.dp); Cond("Exit loop", 19.sp)
                     }
                 }
             }
         }
-        Body(
-            (if (Hub.ciN > 0) "Count-in: ${Hub.ciN} clicks at ${Hub.bpm} BPM, " + (if (Hub.ciEvery) "every repeat" else "first play only")
-            else "Count-in off") + " · hold Play or a loop button for options",
-            13.sp, Modifier.padding(top = 6.dp, bottom = 10.dp),
-        )
+        Spacer(Modifier.height(10.dp))
 
         if (options) LoopOptions(onClose = { options = false }, onChanged = { Hub.save(ctx) })
 
@@ -316,7 +330,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     Cond("Adjust $ed", 22.sp, Modifier.weight(1f), color = ink)
                     Cond(fmt(v, 3), 30.sp, color = ink)
                 }
-                Body(padTier?.let { "Speed: ${TIER_NAME[it]}" } ?: "Drag in the box. Move up or down for finer control.", 13.sp)
+                padTier?.let { Body(TIER_NAME[it], 13.sp, color = Pal.Ink) }
                 ScrubPad(v, col, Hub.vibrate, onChange = { setMarker(isA, it) }, onTier = { padTier = it }, onEnd = { padTier = null })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DButton({ setMarker(isA, v - 100) }, Modifier.weight(1f)) { Cond("− 100 ms", 19.sp) }
@@ -342,7 +356,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                         } else {
                             confirmMove = false
                             val ok = if (isA) (Hub.b == null || pos < (Hub.b ?: 0L) - 50) else pos > (Hub.a ?: 0L) + 50
-                            if (ok) { setMarker(isA, pos); say = "$ed moved to ${fmt(pos, 2)}." }
+                            if (ok) { setMarker(isA, pos); say = "" }
                             else say = if (isA) "A has to be before B." else "B has to be after A."
                         }
                     }, Modifier.weight(1f)) {
@@ -370,7 +384,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     DButton({ loadLoop(menu) }, Modifier.weight(1f)) { Cond("Load", 19.sp) }
                     DButton({
                         val l = LoopStore.add(s.mediaId, menu.a, menu.b)
-                        menuLoop = null; say = "Copied as ${l.name}."
+                        menuLoop = null; say = ""
                     }, Modifier.weight(1f)) { Cond("Duplicate", 19.sp) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -378,7 +392,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     if (!confirmDelete) confirmDelete = true
                     else {
                         LoopStore.delete(s.mediaId, menu.id)
-                        say = "${menu.name} deleted. Its number is not reused."
+                        say = ""
                         menuLoop = null; confirmDelete = false
                     }
                 }, Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red, minHeight = 48.dp) {
@@ -387,9 +401,8 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             }
         }
         if (loops.isEmpty()) {
-            Body("No saved loops yet. Set a loop, then press Save loop.", 15.sp)
+            Body("None yet", 15.sp)
         } else {
-            Body("Tap to load · hold for options", 13.sp, Modifier.padding(bottom = 8.dp))
             loops.forEach { l ->
                 StripeRow(
                     Pal.Violet, l.name,
@@ -428,13 +441,18 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                 left = { IconBtn(Icons.Filled.KeyboardArrowDown, "Back to library", 32.dp, onBack) },
                 right = { changeArt() },
             )
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                Spacer(Modifier.height(14.dp))
-                Artwork(
-                    art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                )
-                controls()
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
+                // About 350 dp is needed below the artwork for the title, seek bar and buttons.
+                val artSize = minOf(maxWidth - 32.dp, maxHeight - 362.dp).coerceAtLeast(160.dp)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    Artwork(
+                        art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
+                        modifier = Modifier.size(artSize).align(Alignment.CenterHorizontally),
+                    )
+                    controls()
+                }
             }
         }
     }
@@ -515,7 +533,7 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
         contentAlignment = Alignment.Center,
     ) {
         if (art != null) {
-            Image(art, "Artwork. Double-tap the left or right side to skip.", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(art, "Artwork", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             AddArtBox(onAdd)
         }
@@ -563,7 +581,6 @@ private fun AddArtBox(onAdd: () -> Unit) {
         ) {
             Ic(Icons.Filled.AddPhotoAlternate, 48.dp)
             Cond("Add artwork", 21.sp, color = Pal.Dim)
-            Body("Double-tap the sides to skip", 13.sp)
         }
     }
 }

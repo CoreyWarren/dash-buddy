@@ -106,7 +106,7 @@ fun CreditsEditor(raw: Track, hasNext: Boolean, onClose: () -> Unit, onSaved: (g
             }
         }
         clearSel()
-        note = "Put “$text” in ${field.replaceFirstChar { it.uppercase() }}."
+        note = ""
     }
 
     fun save(next: Boolean) {
@@ -125,8 +125,7 @@ fun CreditsEditor(raw: Track, hasNext: Boolean, onClose: () -> Unit, onSaved: (g
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(10.dp))
                 Body("File: ${raw.name}", 14.sp, maxLines = 2)
-                SectionLabel("Words from the title")
-                Body("Tap words to select them, then tap Put here. Or hold a word and drag it onto a field.", 14.sp)
+                SectionLabel("Title words")
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     words.forEachIndexed { i, w ->
@@ -186,7 +185,7 @@ fun CreditsEditor(raw: Track, hasNext: Boolean, onClose: () -> Unit, onSaved: (g
                         val g = Smart.guess(source, Library.knownArtists())
                         if (g.artist.isNotBlank()) {
                             title = g.title; artist = g.artist
-                            note = "Guessed from the title. Check it, then save."
+                            note = ""
                         } else {
                             title = g.title
                             note = "Couldn't spot an artist. Drag one in, or leave it for later."
@@ -208,13 +207,10 @@ fun CreditsEditor(raw: Track, hasNext: Boolean, onClose: () -> Unit, onSaved: (g
                     DButton({
                         Credits.set(raw.uri, null); Library.refreshCredits()
                         title = raw.title; artist = raw.artist.ifBlank { raw.albumArtist }; album = raw.album
-                        note = "Back to what the file says."
+                        note = ""
                     }, Modifier.fillMaxWidth(), minHeight = 48.dp) { Cond("Use the file's own tags", 17.sp) }
                 }
-                Body(
-                    "Your credits are saved in Dash Buddy. The music file itself isn't changed yet; writing tags into files comes with the tag editor.",
-                    13.sp, Modifier.padding(top = 12.dp, bottom = 24.dp),
-                )
+                Spacer(Modifier.height(24.dp))
             }
         }
 

@@ -3,10 +3,12 @@
 Ideas we've agreed are worth building, roughly in order.
 
 ## Next up
+0. **YouTube Music import** is being built first (see 5).
 1. **Inbox** – watch Download (and Seal's download folder) for new songs; tag them as an album, playlist or loose tracks, then copy or move them into the library in one step.
 2. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC and WAV tags so other players see them (credits are app-only for now).
-3. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "make a playlist from these" on noticed names.
-4. **YouTube Music playlist downloads** – pair with Seal (yt-dlp) and have the Inbox pick up its downloads, rather than bundling yt-dlp in Dash Buddy.
+3. **Queue** – like YouTube Music's, but cleaner: "Play next" stacks in order (each new Play next goes after the earlier ones, not in front of them), plus "Add to queue", drag to reorder, swipe to remove.
+4. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "make a playlist from these" on noticed names.
+5. **YouTube Music import** – built in with youtubedl-android: share or paste a playlist link, preview songs with covers and real artist/album fields, download original audio with square covers and tags, skip songs you already have.
 
 ## Later
 - Android Auto (MediaLibraryService) for the car screen
@@ -16,6 +18,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Rename saved loops
 - Loops that survive renaming or moving a file (match by audio fingerprint)
 - Fix credits straight from Now Playing
+- Hints on long press (instead of on-screen tips)
 - Playlist and song themes
 - More library and file-management tools
 - Smaller APK (trim the icon set)
@@ -26,3 +29,4 @@ Ideas we've agreed are worth building, roughly in order.
 - 0.1.4 Back from Now Playing returns to the same album and scroll position
 - 0.1.5 Songs first, sorting and play counts, credits editor with drag and drop, noticed names
 - 0.1.6 Cover thumbnails in lists, artwork-corner setting, Settings screen
+- 0.1.7 Now Playing fits down to Shuffle and Repeat; on-screen tips removed
