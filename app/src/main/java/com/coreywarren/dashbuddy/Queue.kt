@@ -104,7 +104,7 @@ object QueueOps {
         source = source.subList(0, nextIndex) + newRest
     }
 
-    private fun idsAfterCurrent(c: MediaController): List<String> {
+    private fun idsAfterCurrent(c: androidx.media3.common.Player): List<String> {
         val cur = c.currentMediaItemIndex
         return (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
     }
