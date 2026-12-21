@@ -111,9 +111,9 @@ object QueueOps {
 
     /** Adds songs after the current one, after any earlier Play next songs, in the order given. */
     fun playNext(c: MediaController?, ts: List<Track>) {
-        val cc = c ?: return
+        val cc: androidx.media3.common.Player = PlaybackService.current ?: c ?: return
         if (ts.isEmpty()) return
-        if (cc.mediaItemCount == 0) { Library.play(cc, ts, 0); return }
+        if (cc.mediaItemCount == 0) { Library.play(c, ts, 0); return }
         val cur = cc.currentMediaItemIndex
         // Forget Play next songs that have already played or were removed.
         stacked.retainAll(idsAfterCurrent(cc).toSet())
@@ -127,15 +127,15 @@ object QueueOps {
     }
 
     fun addToQueue(c: MediaController?, ts: List<Track>) {
-        val cc = c ?: return
+        val cc: androidx.media3.common.Player = PlaybackService.current ?: c ?: return
         if (ts.isEmpty()) return
-        if (cc.mediaItemCount == 0) { Library.play(cc, ts, 0); return }
+        if (cc.mediaItemCount == 0) { Library.play(c, ts, 0); return }
         cc.addMediaItems(ts.map { it.toItem() })
         if (cc.playbackState == androidx.media3.common.Player.STATE_IDLE) cc.prepare()
     }
 
     fun setShuffle(c: MediaController?, on: Boolean) {
-        val cc = c ?: return
+        val cc: androidx.media3.common.Player = PlaybackService.current ?: c ?: return
         cc.shuffleModeEnabled = false
         val cur = cc.currentMediaItemIndex
         val n = cc.mediaItemCount

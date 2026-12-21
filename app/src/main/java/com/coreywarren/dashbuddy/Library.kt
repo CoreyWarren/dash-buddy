@@ -528,7 +528,10 @@ object Library {
 
     fun play(c: MediaController?, list: List<Track>, index: Int, shuffle: Boolean = false) {
         DebugLog.log("ui", "play list size=${list.size} index=$index shuffle=$shuffle connected=${c != null} song=${list.getOrNull(index)?.title}")
-        val cc = c ?: run { DebugLog.log("ui", "play ignored: not connected to the player"); return }
+        // The player runs inside this app, so songs are loaded into it directly. Going through the
+        // media connection silently dropped the list (the player stayed empty while the screen showed songs).
+        val direct = PlaybackService.current
+        val cc: androidx.media3.common.Player = direct ?: c ?: run { DebugLog.log("ui", "play ignored: no player"); return }
         if (list.isEmpty()) return
         Hub.exitLoop()
         cc.shuffleModeEnabled = false
@@ -542,10 +545,20 @@ object Library {
         val from = (at - QueueOps.BACK).coerceAtLeast(0)
         val to = (at + QueueOps.CHUNK).coerceAtMost(order.size)
         QueueOps.reset(order, list, to, shuffle)
-        DebugLog.log("ui", "setMediaItems window=$from..$to start=${at - from} before: ${DebugLog.describe(cc)}")
-        cc.setMediaItems(order.subList(from, to).map { it.toItem() }, at - from, 0L)
-        cc.prepare()
-        cc.play()
+        DebugLog.log("ui", "setMediaItems (direct=${direct != null}) window=$from..$to start=${at - from} before: ${DebugLog.describe(cc)}")
+        try {
+            cc.setMediaItems(order.subList(from, to).map { it.toItem() }, at - from, 0L)
+            cc.prepare()
+            cc.play()
+        } catch (e: Exception) {
+            DebugLog.log("ui", "loading songs failed: $e")
+            // Try the other route once.
+            val other: androidx.media3.common.Player? = if (direct != null) c else null
+            if (other != null) runCatching {
+                other.setMediaItems(order.subList(from, to).map { it.toItem() }, at - from, 0L)
+                other.prepare(); other.play()
+            }.onFailure { DebugLog.log("ui", "second route failed too: $it") }
+        }
         DebugLog.log("ui", "after play(): " + DebugLog.describe(cc))
     }
 }
