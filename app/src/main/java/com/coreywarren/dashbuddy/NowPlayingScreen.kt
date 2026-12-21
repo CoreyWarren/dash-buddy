@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -86,6 +87,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
 
+@Suppress("DEPRECATION")
 @Composable
 fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -98,6 +100,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     var menuLoop by remember { mutableStateOf<SavedLoop?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var padTier by remember { mutableStateOf<Int?>(null) }
+    var showQueue by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     val artPick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -113,6 +116,10 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
 
     if (!s.hasItem) {
         EmptyNowPlaying(onBack)
+        return
+    }
+    if (showQueue) {
+        QueueScreen(c, s, onClose = { showQueue = false })
         return
     }
 
@@ -182,7 +189,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         )
         if (showMenu) {
             Library.tracks.firstOrNull { it.uri == s.mediaId }?.let { t ->
-                SongMenu(t, onDismiss = { showMenu = false }, onFixCredits = null)
+                SongMenu(t, c, onDismiss = { showMenu = false }, onFixCredits = null)
             } ?: run { showMenu = false }
         }
         // Artist and album on one line to save room.
@@ -235,14 +242,14 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
 
-        // Shuffle and repeat
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val shuf = s.shuffle
+        // Shuffle, repeat and the queue
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shuf = QueueOps.shuffled
             DButton(
-                { c?.shuffleModeEnabled = !shuf }, Modifier.weight(1f),
+                { QueueOps.setShuffle(c, !shuf) }, Modifier.weight(1f),
                 bg = if (shuf) Pal.GreenTint else Pal.Card, fg = if (shuf) Pal.GreenInk else Pal.Ink,
-                border = if (shuf) Pal.Green else Pal.Border,
-            ) { Ic(Icons.Filled.Shuffle, 24.dp); Cond(if (shuf) "Shuffle on" else "Shuffle", 19.sp) }
+                border = if (shuf) Pal.Green else Pal.Border, desc = if (shuf) "Shuffle on" else "Shuffle off",
+            ) { Ic(Icons.Filled.Shuffle, 24.dp); Cond("Shuffle", 18.sp) }
             val rep = s.repeat
             DButton(
                 {
@@ -255,9 +262,13 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                 bg = if (rep != Player.REPEAT_MODE_OFF) Pal.GreenTint else Pal.Card,
                 fg = if (rep != Player.REPEAT_MODE_OFF) Pal.GreenInk else Pal.Ink,
                 border = if (rep != Player.REPEAT_MODE_OFF) Pal.Green else Pal.Border,
+                desc = when (rep) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat off" },
             ) {
                 Ic(if (rep == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, 24.dp)
-                Cond(when (rep) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat off" }, 19.sp)
+                Cond(when (rep) { Player.REPEAT_MODE_ALL -> "All"; Player.REPEAT_MODE_ONE -> "One"; else -> "Repeat" }, 18.sp)
+            }
+            DButton({ showQueue = true }, Modifier.weight(1f), desc = "Queue") {
+                Ic(Icons.Filled.QueueMusic, 24.dp); Cond("Queue", 18.sp)
             }
         }
         Spacer(Modifier.height(10.dp))

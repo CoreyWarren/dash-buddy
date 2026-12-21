@@ -144,7 +144,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     // Long-press menu on a song.
     menuUri?.let { u ->
         tracks.firstOrNull { it.uri == u }?.let { t ->
-            SongMenu(t, onDismiss = { menuUri = null }, onFixCredits = { editUri = t.uri })
+            SongMenu(t, c, onDismiss = { menuUri = null }, onFixCredits = { editUri = t.uri })
         }
     }
 

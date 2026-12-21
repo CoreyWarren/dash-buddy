@@ -132,6 +132,8 @@ class PState {
     var position by mutableLongStateOf(0L)
     var shuffle by mutableStateOf(false)
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    /** Goes up whenever the player reports a change, so the queue screen refreshes. */
+    var queueVersion by mutableIntStateOf(0)
 
     /** Artwork you add is saved per album, or per track when the album is unknown. */
     val artKey: String
@@ -157,8 +159,9 @@ fun rememberPState(c: MediaController?): PState {
                 s.albumArtist = md.albumArtist?.toString().orEmpty()
                 val d = c.duration
                 s.duration = if (d == C.TIME_UNSET || d < 0) 0L else d
-                s.shuffle = c.shuffleModeEnabled
+                s.shuffle = QueueOps.shuffled
                 s.repeat = c.repeatMode
+                s.queueVersion++
             }
             sync()
             val l = object : Player.Listener {

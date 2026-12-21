@@ -37,6 +37,14 @@ object Stats {
         dirty = true
     }
 
+    fun rekey(old: String, new: String) {
+        val s = data.remove(old) ?: return
+        val n = data[new]
+        data[new] = if (n == null) s else Stat(s.secs + n.secs, s.plays + n.plays, maxOf(s.last, n.last))
+        dirty = true
+        saveIfDirty()
+    }
+
     fun saveIfDirty() {
         if (!dirty) return
         val f = file ?: return
@@ -72,6 +80,12 @@ object Credits {
 
     fun set(uri: String, c: Credit?) {
         if (c == null) data.remove(uri) else data[uri] = c
+        save()
+    }
+
+    fun rekey(old: String, new: String) {
+        val c = data.remove(old) ?: return
+        if (data[new] == null) data[new] = c
         save()
     }
 

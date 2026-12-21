@@ -54,6 +54,12 @@ object LoopStore {
         return l
     }
 
+    fun rekey(old: String, new: String) {
+        val l = data.remove(old) ?: return
+        data[new] = l + list(new)
+        save()
+    }
+
     fun delete(key: String, id: Int) {
         data[key] = list(key).filterNot { it.id == id }
         save()
@@ -79,6 +85,11 @@ object ArtStore {
         val dir = File(ctx.filesDir, "art").apply { mkdirs() }
         val safe = key.hashCode().toUInt().toString(16) + "_" + key.length
         return File(dir, "$safe.img")
+    }
+
+    fun rekey(ctx: Context, old: String, new: String) {
+        val f = file(ctx, old)
+        if (f.exists()) { f.renameTo(file(ctx, new)); version++ }
     }
 
     fun set(ctx: Context, key: String, src: Uri) {

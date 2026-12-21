@@ -373,7 +373,7 @@ private fun EntryRow(e: YtEntry, editable: Boolean) {
 
 /** Long-press menu on a song: look up its album or artist on YouTube Music, or fix its credits. */
 @Composable
-fun SongMenu(t: Track, onDismiss: () -> Unit, onFixCredits: (() -> Unit)?) {
+fun SongMenu(t: Track, c: androidx.media3.session.MediaController?, onDismiss: () -> Unit, onFixCredits: (() -> Unit)?) {
     val ctx = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -391,6 +391,15 @@ fun SongMenu(t: Track, onDismiss: () -> Unit, onFixCredits: (() -> Unit)?) {
                 }
             }
             Spacer(Modifier.height(14.dp))
+            if (c != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton({ QueueOps.playNext(c, t); onDismiss() }, Modifier.weight(1f), bg = Pal.GreenTint, fg = Pal.GreenInk, border = Pal.Green) {
+                        Cond("Play next", 18.sp)
+                    }
+                    DButton({ QueueOps.addToQueue(c, t); onDismiss() }, Modifier.weight(1f)) { Cond("Add to queue", 18.sp) }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             val artist = if (Library.needsCredits(t)) "" else t.shownArtist
             if (t.album.isNotBlank()) {
                 DButton({ YtImport.goToAlbum(ctx, artist, t.album); onDismiss() }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) {

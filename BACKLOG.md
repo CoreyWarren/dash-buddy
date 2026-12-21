@@ -3,11 +3,10 @@
 Ideas we've agreed are worth building, roughly in order.
 
 ## Next up
-1. **Queue** – like YouTube Music's, but cleaner: "Play next" stacks in order (each new Play next goes after the earlier ones), plus "Add to queue", drag to reorder, swipe to remove.
-2. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "Make a playlist" from noticed names.
-3. **Faster, sturdier YouTube Music search** – talk to YouTube Music's own API (like ytmusicapi) instead of yt-dlp for search and browsing: sub-second results, an Artists filter with real artist pages (Albums, Singles, Top songs), Japanese names like 椎名林檎, proper album track lists. yt-dlp stays for downloads. The build runs a live test search so breakage is caught before release.
-4. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC, M4A and WAV tags so other players see them (credits are app-only for now).
-5. **Get music: new files** – the old Inbox idea: show new songs in Download (or Seal's folder), tag them and move them into the library in one step.
+1. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "Make a playlist" from noticed names.
+2. **Faster, sturdier YouTube Music search** – talk to YouTube Music's own API (like ytmusicapi) instead of yt-dlp for search and browsing: sub-second results, an Artists filter with real artist pages (Albums, Singles, Top songs), Japanese names like 椎名林檎, proper album track lists. yt-dlp stays for downloads. The build runs a live test search so breakage is caught before release.
+3. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC, M4A and WAV tags so other players see them (credits are app-only for now).
+4. **Get music: new files** – the old Inbox idea: show new songs in Download (or Seal's folder), tag them and move them into the library in one step.
 
 ## Watch
 - Mini player sometimes not opening Now Playing while downloads run (0.1.14 made it sturdier; check Settings → Last crash report if it happens again).
@@ -18,7 +17,6 @@ Ideas we've agreed are worth building, roughly in order.
 - Adjustable double-tap skip amount (now 10 s)
 - Adjustable seek-bar speed zones (now 75 / 103 / 132 / 160 dp)
 - Rename saved loops
-- Loops that survive renaming or moving a file (match by audio fingerprint)
 - Fix credits straight from Now Playing
 - Square-cropped covers for YouTube downloads (they're cropped on screen already)
 - Ask for notification permission up front (now asked when a download starts)
@@ -28,6 +26,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
+- 0.1.17 Queue (stacking Play next, Add to queue, drag to reorder, swipe to remove, played history); shuffle that keeps Play next working; loops, credits, play counts and artwork follow a song when it's renamed or moved
 - 0.1.16 Go to album (Dash Buddy, YouTube Music app or browser, set in Settings), from songs and album pages
 - 0.1.15 Faster Get music lookups; songs open instantly; albums show at once
 - 0.1.13–0.1.14 Sorting for Songs, Albums and Artists; Tidy up folded away; noticed-name actions with Show/Undo; finished downloads folded away; Inbox tab removed; crash reports in Settings

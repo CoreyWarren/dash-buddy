@@ -32,6 +32,8 @@ data class Track(
     val durationMs: Long,
     val modified: Long,
     val size: Long,
+    /** A fingerprint of the audio itself, so a song is recognised after it's renamed or moved. */
+    val fp: String = "",
 ) {
     val shownArtist: String get() = artist.ifBlank { albumArtist.ifBlank { "Unknown artist" } }
     val groupArtist: String get() = albumArtist.ifBlank { artist.ifBlank { "Unknown artist" } }
@@ -44,7 +46,7 @@ data class Track(
         .put("uri", uri).put("name", name).put("title", title).put("artist", artist)
         .put("album", album).put("albumArtist", albumArtist).put("trackNo", trackNo)
         .put("disc", disc).put("year", year).put("durationMs", durationMs)
-        .put("modified", modified).put("size", size)
+        .put("modified", modified).put("size", size).put("fp", fp)
 
     fun toItem(): MediaItem = MediaItem.Builder()
         .setMediaId(uri)
@@ -64,7 +66,7 @@ data class Track(
         fun fromJson(o: JSONObject) = Track(
             o.getString("uri"), o.optString("name"), o.optString("title"), o.optString("artist"),
             o.optString("album"), o.optString("albumArtist"), o.optInt("trackNo"), o.optInt("disc"),
-            o.optString("year"), o.optLong("durationMs"), o.optLong("modified"), o.optLong("size"),
+            o.optString("year"), o.optLong("durationMs"), o.optLong("modified"), o.optLong("size"), o.optString("fp"),
         )
     }
 }
@@ -214,7 +216,16 @@ object Library {
                 for (f in linkedFiles) rawForFile(ctx, Uri.parse(f))?.let { raws += it }
                 raws.distinctBy { it.uri.toString() }.map { r ->
                     val o = old[r.uri.toString()]
-                    if (o != null && o.modified == r.modified && o.size == r.size) o else read(ctx, r)
+                    if (o != null && o.modified == r.modified && o.size == r.size && o.fp.isNotEmpty()) o else read(ctx, r)
+                }
+            }
+            // Songs that were renamed or moved: carry their loops, credits, play counts and artwork over.
+            val newUris = result.map { it.uri }.toHashSet()
+            val gone = rawTracks.filter { it.uri !in newUris && it.fp.isNotEmpty() }.groupBy { it.fp }
+            if (gone.isNotEmpty()) {
+                val oldUris = rawTracks.map { it.uri }.toHashSet()
+                result.filter { it.uri !in oldUris && it.fp.isNotEmpty() }.forEach { t ->
+                    gone[t.fp]?.firstOrNull()?.let { old -> rekey(ctx, old.uri, t.uri) }
                 }
             }
             rawTracks = result
@@ -450,6 +461,30 @@ object Library {
         }
     }
 
+    /** File length plus 64 KB from the middle of the file (pure audio), hashed. */
+    private fun fingerprint(ctx: Context, uri: Uri): String = runCatching {
+        ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                val len = ch.size()
+                val buf = java.nio.ByteBuffer.allocate(65536)
+                ch.position((len / 2 - 32768).coerceAtLeast(0))
+                while (buf.hasRemaining() && ch.read(buf) > 0) { }
+                val md = java.security.MessageDigest.getInstance("SHA-1")
+                md.update(len.toString().toByteArray())
+                md.update(buf.array(), 0, buf.position())
+                md.digest().joinToString("") { "%02x".format(it) }
+            }
+        }
+    }.getOrDefault("")
+
+    /** Moves everything kept for a song from its old address to its new one. */
+    private fun rekey(ctx: Context, old: String, new: String) {
+        LoopStore.rekey(old, new)
+        Credits.rekey(old, new)
+        Stats.rekey(old, new)
+        ArtStore.rekey(ctx, old, new)
+    }
+
     private fun read(ctx: Context, r: Raw): Track {
         val base = r.name.substringBeforeLast('.')
         val m = MediaMetadataRetriever()
@@ -466,10 +501,10 @@ object Library {
                 disc = k(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER).substringBefore('/').trim().toIntOrNull() ?: 0,
                 year = k(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 durationMs = k(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0L,
-                modified = r.modified, size = r.size,
+                modified = r.modified, size = r.size, fp = fingerprint(ctx, r.uri),
             )
         } catch (e: Exception) {
-            Track(r.uri.toString(), r.name, base, "", "", "", 0, 0, "", 0L, r.modified, r.size)
+            Track(r.uri.toString(), r.name, base, "", "", "", 0, 0, "", 0L, r.modified, r.size, fingerprint(ctx, r.uri))
         } finally {
             runCatching { m.release() }
         }
@@ -488,8 +523,16 @@ object Library {
         val cc = c ?: return
         if (list.isEmpty()) return
         Hub.exitLoop()
-        cc.shuffleModeEnabled = shuffle
-        cc.setMediaItems(list.map { it.toItem() }, index.coerceIn(0, list.size - 1), 0L)
+        cc.shuffleModeEnabled = false
+        val start = index.coerceIn(0, list.size - 1)
+        QueueOps.reset(list.map { it.uri }, shuffle)
+        if (shuffle) {
+            // Our own shuffle: the chosen song first, then the rest mixed, so the queue shows the real order.
+            val rest = list.filterIndexed { i, _ -> i != start }.shuffled()
+            cc.setMediaItems((listOf(list[start]) + rest).map { it.toItem() }, 0, 0L)
+        } else {
+            cc.setMediaItems(list.map { it.toItem() }, start, 0L)
+        }
         cc.prepare()
         cc.play()
     }
