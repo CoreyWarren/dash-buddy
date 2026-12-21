@@ -73,20 +73,12 @@ fun Modifier.pullDownToClose(
     val close by rememberUpdatedState(onClose)
     val on by rememberUpdatedState(enabled)
     val farPx = with(density) { 120.dp.toPx() }
-    val flickPx = with(density) { 900.dp.toPx() }
+    val stillPx = with(density) { 120.dp.toPx() } // slower than this (per second) counts as a stopped finger
     this
         .onGloballyPositioned { state.root = it }
         .graphicsLayer {
-            // The page moves 1:1 with your finger, shrinks a touch and rounds its corners as it goes,
-            // so it feels like a card you're holding.
-            val f = (state.offset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            // The page simply moves with your finger; nothing else changes.
             translationY = state.offset
-            val sc = 1f - 0.08f * f
-            scaleX = sc; scaleY = sc
-            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-            shape = androidx.compose.foundation.shape.RoundedCornerShape((28f * f.coerceAtMost(0.5f) * 2f).dp)
-            clip = state.offset > 0f
-            shadowElevation = if (state.offset > 0f) 24f else 0f
         }
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -127,24 +119,31 @@ fun Modifier.pullDownToClose(
                 if (taking) {
                     val v = tracker.calculateVelocity().y
                     val height = (state.root?.size?.height ?: 2000).toFloat()
-                    val go = state.offset > farPx || (v > flickPx && state.offset > slop)
+                    // Go by the direction your finger was moving when you let go:
+                    // still moving down closes it, moving back up sends it home, and only
+                    // a finger that stopped is judged by how far it was pulled.
+                    val go = when {
+                        v < -stillPx -> false
+                        v > stillPx -> state.offset > slop
+                        else -> state.offset > farPx
+                    }
                     DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px speed=${v.toInt()}px/s -> " + if (go) "close" else "spring back")
                     state.settling = scope.launch {
                         if (go) {
                             // Carry the throw through and off the bottom, then leave.
                             androidx.compose.animation.core.animate(
-                                state.offset, height, v.coerceAtLeast(1500f),
+                                state.offset, height, v.coerceAtLeast(800f),
                                 androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 900f),
                             ) { value, _ -> state.offset = value }
                             close()
                             kotlinx.coroutines.delay(60)
                             state.offset = 0f
                         } else {
-                            // Settle back with a little weight.
+                            // Glide back up, carrying the upward speed of your finger, with no bounce.
                             androidx.compose.animation.core.animate(
-                                state.offset, 0f, v,
-                                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f),
-                            ) { value, _ -> state.offset = value }
+                                state.offset, 0f, v.coerceAtMost(0f),
+                                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 300f),
+                            ) { value, _ -> state.offset = value.coerceAtLeast(0f) }
                         }
                     }
                 }
