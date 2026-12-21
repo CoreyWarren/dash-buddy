@@ -769,7 +769,7 @@ private fun ThemeSettings() {
 
 @Composable
 private fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         DButton(onMinus, Modifier.weight(1f), minHeight = 48.dp) { Cond("−", 24.sp) }
         Cond(value, 22.sp, Modifier.weight(1.2f), color = Pal.Ink, align = androidx.compose.ui.text.style.TextAlign.Center)
         DButton(onPlus, Modifier.weight(1f), minHeight = 48.dp) { Cond("+", 24.sp) }
