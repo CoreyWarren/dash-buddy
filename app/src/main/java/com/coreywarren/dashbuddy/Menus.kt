@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.material.icons.filled.Info
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -166,7 +168,9 @@ fun SongMenu(
     val scope = rememberCoroutineScope()
     var addTo by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
     if (addTo) { AddToPlaylistDialog(listOf(t), onDismiss = { addTo = false; onDismiss() }); return }
+    if (info) { SongInfo(t, onDismiss = { info = false; onDismiss() }); return }
     if (deleting) {
         val linked = Library.isLinkedFile(t)
         ConfirmDialog(
@@ -191,6 +195,7 @@ fun SongMenu(
         add(MenuItem("Play next", Icons.Filled.PlaylistPlay) { QueueOps.playNext(c, listOf(t)) })
         add(MenuItem("Add to queue", Icons.Filled.QueueMusic) { QueueOps.addToQueue(c, listOf(t)) })
         add(MenuItem("Add to playlist", Icons.Filled.PlaylistAdd) { addTo = true })
+        add(MenuItem("Song details", Icons.Filled.Info) { info = true })
         add(MenuItem("Edit song details", Icons.Filled.Edit) { if (onFixCredits != null) onFixCredits() else Edit.open(t.uri) })
         addAll(extra)
         if (t.album.isNotBlank()) add(MenuItem("Go to album · ${t.album}", Icons.Filled.Album) { LibNav.showAlbum(t.albumKey) })
@@ -203,7 +208,7 @@ fun SongMenu(
     }
     // Items that open a dialog of their own keep the menu from closing first.
     ActionMenu(t.title, t.shownArtist + if (t.album.isNotBlank()) " · ${t.album}" else "", onDismiss = {
-        if (!addTo && !deleting) onDismiss()
+        if (!addTo && !deleting && !info) onDismiss()
     }, items = items, leading = { Thumb(t, 56.dp) })
 }
 
@@ -379,4 +384,82 @@ private fun Field(value: String, onChange: (String) -> Unit) {
             .background(Pal.Card)
             .padding(horizontal = 12.dp, vertical = 14.dp),
     )
+}
+
+
+/** Everything known about one song: its details, file, listening history, loops, playlists and colours. */
+@Composable
+fun SongInfo(t: Track, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val st = Stats.get(t.uri)
+    val raw = Library.rawOf(t.uri)
+    val edited = Credits.get(t.uri) != null
+    val loops = LoopStore.list(t.uri)
+    val inLists = remember(Playlists.list, Library.tracks) { Playlists.list.filter { p -> Playlists.tracksOf(p, Library.tracks).any { it.uri == t.uri } } }
+    val colours = ThemeStore.get(t.uri)?.let { v -> val n = v.firstOrNull() ?: 0; if (n in 1..5) v.subList(1, 1 + n) else null }
+    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+    val path = Playlists.pathOf(t).let { if (it.startsWith("content://")) "Linked from outside your music folder" else it }
+    val ext = t.name.substringAfterLast('.', "").uppercase()
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Pal.White).padding(16.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Thumb(t, 96.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Cond(t.title, 22.sp, color = Pal.Ink, maxLines = 3)
+                    Body(t.shownArtist, 16.sp, maxLines = 2)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Red))
+
+            @Composable
+            fun Line(label: String, value: String?) {
+                if (value.isNullOrBlank()) return
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Body(label, 14.sp, Modifier.width(112.dp))
+                    Body(value, 15.sp, Modifier.weight(1f), color = Pal.Ink)
+                }
+            }
+
+            SectionLabel("Song", Modifier.padding(top = 10.dp))
+            Line("Title", t.title)
+            Line("Artist", t.artist)
+            Line("Album artist", t.albumArtist)
+            Line("Album", t.album)
+            Line("Track", if (t.trackNo > 0) (if (t.disc > 1) "Disc ${t.disc}, track ${t.trackNo}" else "${t.trackNo}") else null)
+            Line("Year", t.year)
+            Line("Length", if (t.durationMs > 0) fmt(t.durationMs) else null)
+            if (edited && raw != null) Line("In the file", listOf(raw.title, raw.artist, raw.album).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(no details)" } + "  — you've edited these")
+
+            SectionLabel("Listening", Modifier.padding(top = 10.dp))
+            Line("Plays", (st?.plays ?: 0).toString())
+            Line("Time listened", st?.secs?.let { if (it < 60) "$it seconds" else "${it / 60} minutes" } ?: "None yet")
+            Line("Last played", st?.last?.takeIf { it > 0 }?.let { date.format(java.util.Date(it)) } ?: "Never")
+            Line("Saved loops", if (loops.isEmpty()) "None" else loops.joinToString(", ") { it.name })
+            Line("Playlists", if (inLists.isEmpty()) "None" else inLists.joinToString(", ") { it.name })
+
+            SectionLabel("File", Modifier.padding(top = 10.dp))
+            Line("Name", t.name)
+            Line("Where", path)
+            Line("Format", ext)
+            Line("Size", if (t.size > 0) String.format(java.util.Locale.US, "%.1f MB", t.size / 1_048_576.0) else null)
+            Line("Added", if (t.modified > 0) date.format(java.util.Date(t.modified)) else null)
+
+            if (colours != null) {
+                SectionLabel("Cover colours", Modifier.padding(top = 10.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colours.forEach { c ->
+                        Box(Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(6.dp)).background(androidx.compose.ui.graphics.Color(c)))
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DButton({ onDismiss(); Edit.open(t.uri) }, Modifier.weight(1f)) { Ic(Icons.Filled.Edit, 22.dp); Cond("Edit", 19.sp) }
+                DButton(onDismiss, Modifier.weight(1f), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) { Cond("Close", 19.sp) }
+            }
+        }
+    }
+    @Suppress("UNUSED_EXPRESSION") ctx
 }

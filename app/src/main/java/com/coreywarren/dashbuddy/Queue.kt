@@ -172,6 +172,18 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
     var historyMenu by remember { mutableStateOf<String?>(null) }
     val historyRows = remember(History.list, Library.tracks) { History.tracks(Library.tracks) }
     historyMenu?.let { u -> Library.tracks.firstOrNull { it.uri == u }?.let { t -> SongMenu(t, c, onDismiss = { historyMenu = null }, onFixCredits = null) } }
+    // Hold any song in the queue for its menu; songs still to come can also be taken out of the queue.
+    var queueMenu by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    queueMenu?.let { (u, i) -> Library.tracks.firstOrNull { it.uri == u }?.let { t ->
+        SongMenu(
+            t, c, onDismiss = { queueMenu = null }, onFixCredits = null,
+            extra = if (c != null && i > c.currentMediaItemIndex) listOf(
+                MenuItem("Remove from the queue", Icons.Filled.Delete, Pal.RedInk) {
+                    if (i < c.mediaItemCount && c.getMediaItemAt(i).mediaId == u) c.removeMediaItem(i)
+                }
+            ) else emptyList(),
+        )
+    } }
     // Pulling down at the top of the list opens Recently played.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pullOpen = remember {
@@ -225,6 +237,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
                 SectionLabel("Now playing")
                 val m = cc.getMediaItemAt(cur).mediaMetadata
                 StripeRow(Pal.Red, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), onClick = {},
+                    onLongClick = { queueMenu = cc.getMediaItemAt(cur).mediaId to cur },
                     leading = { byId[cc.getMediaItemAt(cur).mediaId]?.let { Thumb(it, 44.dp) } })
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Up next · ${n - cur - 1}", Modifier.weight(1f))
@@ -260,6 +273,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
                             m.title?.toString().orEmpty(),
                             m.artist?.toString().orEmpty(),
                             onClick = { cc.seekTo(i, 0); cc.play() },
+                            onLongClick = { queueMenu = cc.getMediaItemAt(i).mediaId to i },
                             leading = { byId[cc.getMediaItemAt(i).mediaId]?.let { Thumb(it, 44.dp) } },
                             trailing = {
                                 // Drag handle: hold and move up or down to reorder.
