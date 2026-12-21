@@ -842,6 +842,7 @@ private fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
 
 
 /** Every adjustable part of the Glass look. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun GlassControls(save: () -> Unit) {
     @Composable
@@ -855,6 +856,12 @@ private fun GlassControls(save: () -> Unit) {
     Line("Cover showing", "bgCover", "%")
     Line("Haze", "bgHaze", "%")
     Line("Colour pattern", "bgPattern", "%")
+    Body("Pattern blend: how the pattern mixes with the cover", 15.sp, Modifier.padding(top = 4.dp), color = Pal.Ink)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FIELD_BLEND_NAMES.forEachIndexed { i, name ->
+            Chip(name, GlassSettings["fieldBlend"] == i) { GlassSettings.set("fieldBlend", i); save() }
+        }
+    }
     Line("Pattern size", "fieldScale", "%")
     Line("Colour balance (100 = true to the cover, 0 = equal)", "fieldBalance", "%")
 

@@ -113,6 +113,7 @@ object GlassSettings {
         "bgPattern" to intArrayOf(35, 0, 100, 1),
         "fieldScale" to intArrayOf(100, 10, 500, 5),
         "fieldBalance" to intArrayOf(55, 0, 100, 1),
+        "fieldBlend" to intArrayOf(1, 0, 5, 1),
         "paneFrost" to intArrayOf(14, 0, 200, 1),
         "paneTint" to intArrayOf(16, 0, 100, 1),
         "paneRefract" to intArrayOf(10, 0, 120, 1),
@@ -228,6 +229,7 @@ fun GlassScene(
             .androidxOnPlaced(o)
             .graphicsLayer {
                 clip = true
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                 renderEffect = glassEffect(0f, refrPx, disperse, size.width, size.height, shaderHolder)
             }
     ) {
@@ -248,18 +250,25 @@ fun GlassScene(
                             alpha = coverAlpha,
                         )
                     }
-                    drawRect(if (dark) Color.Black.copy(alpha = haze) else Color.White.copy(alpha = haze))
                 }
         )
         // The colour field, lined up with the one behind the page.
+        // The colour pattern, blended with the cover (Settings → Pattern blend).
         if (theme != null && fieldAlpha > 0f) androidx.compose.foundation.layout.Box(
             Modifier.matchParentSize()
-                .graphicsLayer { renderEffect = glassEffect(fieldPx, 0f, 0f, size.width, size.height, shaderHolder) }
+                .graphicsLayer {
+                    renderEffect = glassEffect(fieldPx, 0f, 0f, size.width, size.height, shaderHolder)
+                    blendMode = fieldBlendMode()
+                }
                 .drawBehind {
                     val b = field.brush ?: return@drawBehind
                     val cols = fieldColors?.invoke(theme) ?: theme.glassField()
                     if (field.update(theme, cols, size.width, SHARED_FIELD_PX, SHARED_SEED, fieldAlpha.coerceIn(0f, 1f), Offset(o[0], o[1]))) drawRect(b)
                 }
+        )
+        // The haze goes over everything, so it always shows.
+        if (haze > 0f) androidx.compose.foundation.layout.Box(
+            Modifier.matchParentSize().drawBehind { drawRect(if (dark) Color.Black.copy(alpha = haze) else Color.White.copy(alpha = haze)) }
         )
     }
 }
@@ -267,3 +276,16 @@ fun GlassScene(
 private fun Modifier.androidxOnPlaced(o: FloatArray): Modifier = this.then(
     Modifier.onGloballyPositioned { val p = it.positionInRoot(); o[0] = p.x; o[1] = p.y }
 )
+
+
+/** How the colour pattern mixes with the cover behind it. */
+val FIELD_BLEND_NAMES = listOf("Normal", "Soft light", "Overlay", "Screen", "Multiply", "Colour")
+
+fun fieldBlendMode(): androidx.compose.ui.graphics.BlendMode = when (GlassSettings["fieldBlend"]) {
+    1 -> androidx.compose.ui.graphics.BlendMode.Softlight
+    2 -> androidx.compose.ui.graphics.BlendMode.Overlay
+    3 -> androidx.compose.ui.graphics.BlendMode.Screen
+    4 -> androidx.compose.ui.graphics.BlendMode.Multiply
+    5 -> androidx.compose.ui.graphics.BlendMode.Color
+    else -> androidx.compose.ui.graphics.BlendMode.SrcOver
+}
