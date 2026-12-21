@@ -81,6 +81,8 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A new song ends the loop; repeating the same song keeps it.
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) Hub.exitLoop()
+                // Long lists are handed over in parts; add the next part before it runs out.
+                runCatching { QueueOps.topUp(player) }
                 listenedThisSong = 0L
                 playCounted = false
             }

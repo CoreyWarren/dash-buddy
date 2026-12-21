@@ -531,14 +531,16 @@ object Library {
         Hub.exitLoop()
         cc.shuffleModeEnabled = false
         val start = index.coerceIn(0, list.size - 1)
-        QueueOps.reset(list.map { it.uri }, shuffle)
-        if (shuffle) {
-            // Our own shuffle: the chosen song first, then the rest mixed, so the queue shows the real order.
-            val rest = list.filterIndexed { i, _ -> i != start }.shuffled()
-            cc.setMediaItems((listOf(list[start]) + rest).map { it.toItem() }, 0, 0L)
-        } else {
-            cc.setMediaItems(list.map { it.toItem() }, start, 0L)
-        }
+        // Our own shuffle: the chosen song first, then the rest mixed, so the queue shows the real order.
+        val order = if (shuffle) listOf(list[start]) + list.filterIndexed { i, _ -> i != start }.shuffled() else list
+        val at = if (shuffle) 0 else start
+        // The player only gets a window of the list (a few songs back, a couple hundred ahead).
+        // Handing it a whole large library at once is too much for Android to pass between
+        // the screen and the player, which silently broke playing from the Songs list.
+        val from = (at - QueueOps.BACK).coerceAtLeast(0)
+        val to = (at + QueueOps.CHUNK).coerceAtMost(order.size)
+        QueueOps.reset(order, list, to, shuffle)
+        cc.setMediaItems(order.subList(from, to).map { it.toItem() }, at - from, 0L)
         cc.prepare()
         cc.play()
     }

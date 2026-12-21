@@ -57,10 +57,39 @@ object QueueOps {
     private var originalOrder: List<String> = emptyList()
     private val stacked = ArrayList<String>()
 
-    fun reset(order: List<String>, isShuffled: Boolean) {
-        originalOrder = order
+    const val CHUNK = 150
+    const val BACK = 30
+    /** The whole list you started from, in play order; the player holds only part of it at a time. */
+    private var source: List<Track> = emptyList()
+    private var sourceOriginal: List<Track> = emptyList()
+    /** The next song in [source] that hasn't been handed to the player yet. */
+    private var nextIndex = 0
+
+    fun reset(order: List<Track>, original: List<Track>, handedOut: Int, isShuffled: Boolean) {
+        source = order
+        sourceOriginal = original
+        nextIndex = handedOut
+        originalOrder = original.map { it.uri }
         shuffled = isShuffled
         stacked.clear()
+    }
+
+    /** Adds the next part of the list when the player gets near the end of what it has. Runs in the player service. */
+    fun topUp(p: androidx.media3.common.Player) {
+        if (nextIndex >= source.size) return
+        if (p.mediaItemCount - p.currentMediaItemIndex > 25) return
+        val end = (nextIndex + CHUNK).coerceAtMost(source.size)
+        p.addMediaItems(source.subList(nextIndex, end).map { it.toItem() })
+        nextIndex = end
+    }
+
+    /** Re-orders the part of the list the player hasn't been given yet. */
+    private fun reorderRest(on: Boolean) {
+        if (nextIndex >= source.size) return
+        val rest = source.subList(nextIndex, source.size)
+        val rank = sourceOriginal.withIndex().associate { it.value.uri to it.index }
+        val newRest = if (on) rest.shuffled() else rest.sortedBy { rank[it.uri] ?: Int.MAX_VALUE }
+        source = source.subList(0, nextIndex) + newRest
     }
 
     private fun idsAfterCurrent(c: MediaController): List<String> {
@@ -99,9 +128,10 @@ object QueueOps {
         val cur = cc.currentMediaItemIndex
         val n = cc.mediaItemCount
         if (n == 0) { shuffled = on; return }
+        reorderRest(on)
         val upcoming = (cur + 1 until n).map { cc.getMediaItemAt(it) }
         if (on) {
-            originalOrder = (0 until n).map { cc.getMediaItemAt(it).mediaId }
+            if (source.isEmpty()) originalOrder = (0 until n).map { cc.getMediaItemAt(it).mediaId }
             if (upcoming.size > 1) {
                 cc.removeMediaItems(cur + 1, n)
                 cc.addMediaItems(upcoming.shuffled())
