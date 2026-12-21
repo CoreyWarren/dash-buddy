@@ -129,7 +129,10 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     }
     // Like YouTube Music: at the top of the page, a quick swipe down (or a long pull) goes back.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val pullDown = remember(onBack) {
+    // Kept the same object for the whole screen: the page redraws many times a second while playing,
+    // and a fresh object each time forgot how far you had pulled (why 0.1.21's swipe never fired).
+    val back by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val pullDown = remember {
         object : NestedScrollConnection {
             var pulled = 0f
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -140,10 +143,10 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                 return Offset.Zero
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
-                val far = pulled > with(density) { 140.dp.toPx() }
-                val quick = pulled > with(density) { 16.dp.toPx() } && available.y > with(density) { 1200.dp.toPx() }
+                val far = pulled > with(density) { 110.dp.toPx() }
+                val quick = pulled > with(density) { 8.dp.toPx() } && available.y > with(density) { 700.dp.toPx() }
                 pulled = 0f
-                if (far || quick) { onBack(); return available }
+                if (far || quick) { back(); return available }
                 return Velocity.Zero
             }
         }

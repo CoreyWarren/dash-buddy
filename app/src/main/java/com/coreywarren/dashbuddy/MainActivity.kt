@@ -231,8 +231,6 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
                 val f = if (s.duration > 0) (s.position.toFloat() / s.duration).coerceIn(0f, 1f) else 0f
                 val w = size.width * f
                 drawRect(bar, size = Size(w, size.height))
-                // A small rounded head so it reads as a playhead.
-                if (f > 0f) drawCircle(bar, radius = size.height, center = androidx.compose.ui.geometry.Offset(w, size.height / 2))
             }
         )
         Row(
