@@ -89,7 +89,8 @@ object ThemeStore {
         if (file != null) return
         // themes3.json: three colours plus how much of the cover each covers (older files are ignored,
         // so every song is re-picked with the current picker).
-        val f = File(ctx.filesDir, "themes3.json")
+        // themes4.json: 0.1.43 could save a song with the previous song's colours, so start fresh.
+        val f = File(ctx.filesDir, "themes4.json")
         file = f
         if (f.exists()) runCatching {
             val o = JSONObject(f.readText())

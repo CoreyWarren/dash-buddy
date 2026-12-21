@@ -133,19 +133,28 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             say = if (ok) "" else "Couldn't read that picture."
         }
     }
-    val art by produceState<ImageBitmap?>(null, s.mediaId, s.artKey, ArtStore.version) {
-        value = withContext(Dispatchers.IO) {
-            if (s.mediaId.isBlank()) null
-            else runCatching { ArtStore.load(ctx, s.artKey, s.mediaId, 1200)?.asImageBitmap() }.getOrNull()
-        }
-    }
-    // Work out this song's cover colours once, the first time it's playing here, and keep them.
-    LaunchedEffect(s.mediaId, art) {
+    // The cover, tagged with the song it belongs to. While a new song's cover is loading, the old
+    // one must never be mistaken for it (that's how songs used to get the previous song's colours).
+    val loaded by produceState<Pair<String, ImageBitmap?>?>(null, s.mediaId, s.artKey, ArtStore.version) {
         val id = s.mediaId
-        val a = art ?: return@LaunchedEffect
+        val key = s.artKey
+        val bmp = withContext(Dispatchers.IO) {
+            if (id.isBlank()) null
+            else runCatching { ArtStore.load(ctx, key, id, 1200)?.asImageBitmap() }.getOrNull()
+        }
+        value = id to bmp
+    }
+    val art = loaded?.second
+    // Work out this song's cover colours once, the first time it's playing here, and keep them.
+    LaunchedEffect(loaded) {
+        val (id, a) = loaded ?: return@LaunchedEffect
+        if (a == null || id != s.mediaId) return@LaunchedEffect
         if (!Hub.coverTheme || id.isBlank() || ThemeStore.get(id) != null) return@LaunchedEffect
         val found = withContext(Dispatchers.Default) { runCatching { ThemeStore.extract(a.asAndroidBitmap()) }.getOrNull() }
-        if (found != null && s.mediaId == id) ThemeStore.put(id, found)
+        if (found != null && s.mediaId == id) {
+            ThemeStore.put(id, found)
+            DebugLog.log("ui", "colours picked for " + s.title)
+        }
     }
 
     if (!s.hasItem) {
