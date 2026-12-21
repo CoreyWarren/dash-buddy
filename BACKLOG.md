@@ -30,6 +30,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
+- 0.1.47 Edit song details from any song's hold menu (Now Playing too); Edit album details; Rename artist; Delete from library (hold → Delete → confirm); swipe-down never springs back after a long pull; bottom tabs fade along with the swipe; buttons without outlines; mini player cover
 - 0.1.43 Colours: continuous wandering pattern (no side-to-side sweep), colour amounts in proportion to the cover, picker favours real colours over browns and greys; scrolling long titles and artists; artists and albums sortable by most played, most listened, last played; tap Library or Now playing again to go to the top
 - 0.1.38 Now Playing fades away on swipe to reveal the screen you came from (kept loaded underneath); playback position remembered across updates, crashes and closes
 - 0.1.37 Library search with filters, sorting, typed shortcuts and recent searches

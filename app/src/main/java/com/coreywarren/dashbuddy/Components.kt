@@ -64,11 +64,13 @@ fun DButton(
     val theme = LocalSongTheme.current
     val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed = press.collectIsPressedAsState()
+    // No outlines: a plain white button becomes light grey so it still stands out from the page.
+    val fill = if (bg == Pal.White) Pal.Card else bg
     val themed = when {
-        theme == null -> Modifier.background(bg).border(2.dp, border, shape)
+        theme == null -> Modifier.background(fill)
         bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
-        bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed).themeOutline(theme, pressed)
-        else -> Modifier.background(bg).border(2.dp, border, shape)
+        bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed)
+        else -> Modifier.background(fill)
     }
     Row(
         modifier

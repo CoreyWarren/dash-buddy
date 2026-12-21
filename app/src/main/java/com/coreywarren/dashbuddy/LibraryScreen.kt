@@ -87,7 +87,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var tidyOpen by rememberSaveable { mutableStateOf(false) }
     var lastFix by remember { mutableStateOf<LastFix?>(null) }
     var needsOnly by rememberSaveable { mutableStateOf(false) }
-    var editUri by rememberSaveable { mutableStateOf<String?>(null) }
+    // The details editor opens over the whole app (see App), so it works from any screen.
+    var editUri by Edit::uri
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var menuUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -161,17 +162,6 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         return
     }
 
-    // The credits editor takes over the screen while it's open.
-    val editing = editUri?.let { Library.rawOf(it) }
-    if (editing != null) {
-        val queue = songs.filter { Library.needsCredits(it) && it.uri != editing.uri }
-        CreditsEditor(
-            editing, hasNext = queue.isNotEmpty(),
-            onClose = { editUri = null },
-            onSaved = { next -> editUri = if (next) queue.firstOrNull()?.uri else null },
-        )
-        return
-    }
 
     // Search takes over the Library while it's open, and keeps its words and filters when closed.
     if (Search.open) {

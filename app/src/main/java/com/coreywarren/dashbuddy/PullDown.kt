@@ -36,6 +36,9 @@ import kotlin.math.abs
  * [PullDownState.exclude] and are left alone.
  */
 class PullDownState(startHidden: Boolean = false) {
+    /** How far down the page is, from 0 (fully open) to 1 (gone). */
+    fun fraction(): Float = (offset / ((root?.size?.height ?: 2000).toFloat())).coerceIn(0f, 1f)
+
     internal val zones = mutableStateListOf<LayoutCoordinates>()
     internal var root: LayoutCoordinates? = null
     /** How far the page is pulled down, in pixels. Read only while drawing, so following the finger is cheap. */
@@ -83,7 +86,7 @@ fun Modifier.pullDownToClose(
     val close by rememberUpdatedState(onClose)
     val on by rememberUpdatedState(enabled)
     val farPx = with(density) { 120.dp.toPx() }
-    val stillPx = with(density) { 250.dp.toPx() } // moving up faster than this (per second) sends it home
+    val stillPx = with(density) { 450.dp.toPx() } // moving up faster than this (per second) sends it home
     val throwPx = with(density) { 300.dp.toPx() } // moving down faster than this closes it
     this
         .onGloballyPositioned { state.root = it }
@@ -108,6 +111,7 @@ fun Modifier.pullDownToClose(
                 var total = Offset.Zero
                 var taking = startOffset > 0f
                 var takeY = 0f
+                var furthest = state.offset
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -127,6 +131,7 @@ fun Modifier.pullDownToClose(
                     if (taking) {
                         ch.consume()
                         state.offset = (startOffset + total.y - takeY).coerceAtLeast(0f)
+                        if (state.offset > furthest) furthest = state.offset
                     }
                 }
                 if (taking) {
@@ -140,12 +145,19 @@ fun Modifier.pullDownToClose(
                     //   screen closes, and one that ends near the top goes back.
                     // Leans towards putting it away: a modest pull or any real downward throw closes it.
                     val coast = state.offset + v * 0.2f
+                    val now = state.offset / height
+                    val most = furthest / height
                     val go = when {
-                        v < -stillPx -> false
+                        // Pulled a good way down: it always closes, whatever the finger did as it lifted.
+                        now > 0.3f -> true
+                        // Slammed far down and only came back a little: still closes.
+                        most > 0.45f && now > 0.12f -> true
                         v > throwPx -> true
+                        // Only a clear move back up sends it home.
+                        v < -stillPx -> false
                         else -> coast > height * 0.2f
                     }
-                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px of ${height.toInt()} speed=${v.toInt()}px/s coast=${coast.toInt()} -> " + if (go) "close" else "spring back")
+                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px (furthest ${furthest.toInt()}) of ${height.toInt()} speed=${v.toInt()}px/s coast=${coast.toInt()} -> " + if (go) "close" else "spring back")
                     state.settling = scope.launch {
                         if (go) {
                             // Carry the throw through and off the bottom, then leave.
@@ -167,4 +179,12 @@ fun Modifier.pullDownToClose(
                 }
             }
         }
+}
+
+
+/** The open Now Playing page's swipe, so the bottom tabs can follow it. */
+object NowFade {
+    var state by androidx.compose.runtime.mutableStateOf<PullDownState?>(null)
+    /** 0 = Now Playing fully showing, 1 = swiped away (or not open). */
+    fun fraction(): Float = state?.fraction() ?: 1f
 }

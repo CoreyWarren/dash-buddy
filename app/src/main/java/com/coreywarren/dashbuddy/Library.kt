@@ -168,6 +168,29 @@ object Library {
 
     fun needsCredits(t: Track) = t.artist.isBlank() && t.albumArtist.isBlank()
 
+    /** A song added as a link to a single file elsewhere (removing it just drops the link). */
+    fun isLinkedFile(t: Track) = t.uri in linkedFiles
+
+    /**
+     * Takes a song out of the library. A song in your music folder (or a linked folder) is deleted
+     * from the phone; a linked single file is only unlinked and stays where it is.
+     * Returns true if it worked.
+     */
+    suspend fun remove(ctx: Context, t: Track): Boolean = withContext(Dispatchers.IO) {
+        val ok = if (t.uri in linkedFiles) {
+            linkedFiles = linkedFiles - t.uri
+            withContext(Dispatchers.Main) { saveLinks(ctx) }
+            true
+        } else runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, Uri.parse(t.uri)) }.getOrDefault(false)
+        if (ok) withContext(Dispatchers.Main) {
+            rawTracks = rawTracks.filter { it.uri != t.uri }
+            refreshCredits()
+            Credits.set(t.uri, null)
+            DebugLog.log("lib", "removed ${t.title} (${if (t.uri in linkedFiles) "unlinked" else "deleted"})")
+        }
+        ok
+    }
+
     fun rawOf(uri: String): Track? = rawTracks.firstOrNull { it.uri == uri }
 
     fun ignoreName(ctx: Context, name: String) {

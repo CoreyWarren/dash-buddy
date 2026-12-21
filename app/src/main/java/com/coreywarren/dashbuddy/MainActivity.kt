@@ -335,7 +335,7 @@ fun App(c: MediaController?) {
                 }
             }
         }
-        if (!(landscape && tab == Tab.Now)) BottomNav(tab) { t ->
+        if (!(landscape && tab == Tab.Now)) BottomNav(tab, prevTab) { t ->
             if (t == tab) when (t) {
                 // Tapping the tab you're on takes you to its top.
                 Tab.Library -> LibNav.topTick++
@@ -357,6 +357,20 @@ fun App(c: MediaController?) {
     }
     LaunchedEffect(LibNav.goNow) {
         if (LibNav.goNow) { tab = Tab.Now; LibNav.goNow = false }
+    }
+    // The song details editor covers everything while it's open, wherever it was opened from.
+    Edit.uri?.let { u ->
+        Library.rawOf(u)?.let { raw ->
+            Box(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
+                BackHandler { Edit.uri = null }
+                val queue = Library.tracks.filter { Library.needsCredits(it) && it.uri != raw.uri }
+                CreditsEditor(
+                    raw, hasNext = queue.isNotEmpty(),
+                    onClose = { Edit.uri = null },
+                    onSaved = { next -> Edit.uri = if (next) queue.firstOrNull()?.uri else null },
+                )
+            }
+        } ?: run { Edit.uri = null }
     }
 }
 
@@ -410,27 +424,36 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
 }
 
 @Composable
-fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
+fun BottomNav(tab: Tab, prevTab: Tab, onSelect: (Tab) -> Unit) {
+    // While Now Playing is being swiped away (or sliding in), the highlight moves smoothly
+    // between Now playing and the screen underneath.
+    val f = if (tab == Tab.Now) NowFade.fraction() else 0f
+    fun lit(t: Tab): Float = when {
+        tab != Tab.Now -> if (t == tab) 1f else 0f
+        t == Tab.Now -> 1f - f
+        t == prevTab -> f
+        else -> 0f
+    }
     Row(
         Modifier.fillMaxWidth().background(Pal.White)
             .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) },
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        NavItem(Icons.Filled.LibraryMusic, "Library", tab == Tab.Library, Modifier.weight(1f)) { onSelect(Tab.Library) }
-        NavItem(Icons.Filled.PlayArrow, "Now playing", tab == Tab.Now, Modifier.weight(1f)) { onSelect(Tab.Now) }
+        NavItem(Icons.Filled.LibraryMusic, "Library", lit(Tab.Library), Modifier.weight(1f)) { onSelect(Tab.Library) }
+        NavItem(Icons.Filled.PlayArrow, "Now playing", lit(Tab.Now), Modifier.weight(1f)) { onSelect(Tab.Now) }
         val dl = YtImport.downloading
         NavItem(
             Icons.Filled.Download,
             if (dl) "${YtImport.finished}/${YtImport.activeTotal}" else "Get music",
-            tab == Tab.Get, Modifier.weight(1f),
+            lit(Tab.Get), Modifier.weight(1f),
         ) { onSelect(Tab.Get) }
     }
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(icon: ImageVector, label: String, lit: Float, modifier: Modifier, onClick: () -> Unit) {
     // The selected tab is in full black; the others are faded. No coloured bar, so it can't be mistaken for song progress.
-    val color = if (selected) Pal.Ink else Pal.Faint
+    val color = androidx.compose.ui.graphics.lerp(Pal.Faint, Pal.Ink, lit)
     Column(
         modifier
             .heightIn(min = 64.dp)
@@ -438,7 +461,7 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifie
             .padding(top = 8.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, Modifier.size(if (selected) 28.dp else 26.dp), tint = color)
+        Icon(icon, null, Modifier.size(26.dp + 2.dp * lit), tint = color)
         Cond(label, 15.sp, color = color)
     }
 }

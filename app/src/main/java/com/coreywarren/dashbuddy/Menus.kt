@@ -80,6 +80,12 @@ object LibNav {
     fun showPlaylist(id: String) { album = null; artist = null; section = "playlists"; playlist = id; go = true }
 }
 
+/** The song details editor, which can be opened from anywhere (it covers the whole screen). */
+object Edit {
+    var uri by mutableStateOf<String?>(null)
+    fun open(u: String) { uri = u }
+}
+
 class MenuItem(
     val label: String,
     val icon: ImageVector? = null,
@@ -157,25 +163,47 @@ fun SongMenu(
     extra: List<MenuItem> = emptyList(),
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var addTo by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     if (addTo) { AddToPlaylistDialog(listOf(t), onDismiss = { addTo = false; onDismiss() }); return }
+    if (deleting) {
+        val linked = Library.isLinkedFile(t)
+        ConfirmDialog(
+            if (linked) "Remove ${t.title} from your library?" else "Delete ${t.title}?",
+            if (linked) "It was linked from another folder. The file stays there; it just leaves your library."
+            else "The file is deleted from your phone. This can't be undone.",
+            if (linked) "Remove" else "Delete",
+            onDismiss = { deleting = false; onDismiss() },
+        ) {
+            scope.launch {
+                // If it's playing or queued, take it out of the player first.
+                val p: androidx.media3.common.Player? = PlaybackService.current ?: c
+                if (p != null) for (i in p.mediaItemCount - 1 downTo 0) if (p.getMediaItemAt(i).mediaId == t.uri) p.removeMediaItem(i)
+                val ok = Library.remove(ctx.applicationContext, t)
+                if (!ok) android.widget.Toast.makeText(ctx, "Couldn't delete that file.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        return
+    }
     val artist = if (Library.needsCredits(t)) "" else t.shownArtist
     val items = buildList {
         add(MenuItem("Play next", Icons.Filled.PlaylistPlay) { QueueOps.playNext(c, listOf(t)) })
         add(MenuItem("Add to queue", Icons.Filled.QueueMusic) { QueueOps.addToQueue(c, listOf(t)) })
         add(MenuItem("Add to playlist", Icons.Filled.PlaylistAdd) { addTo = true })
+        add(MenuItem("Edit song details", Icons.Filled.Edit) { if (onFixCredits != null) onFixCredits() else Edit.open(t.uri) })
         addAll(extra)
         if (t.album.isNotBlank()) add(MenuItem("Go to album · ${t.album}", Icons.Filled.Album) { LibNav.showAlbum(t.albumKey) })
         if (artist.isNotBlank()) add(MenuItem("Go to artist · $artist", Icons.Filled.Person) { LibNav.showArtist(t.groupArtist) })
-        if (onFixCredits != null) add(MenuItem("Fix credits", Icons.Filled.Edit, onClick = onFixCredits))
         if (t.album.isNotBlank()) add(MenuItem("Album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.goToAlbum(ctx, artist, t.album) })
         else if (artist.isNotBlank()) add(MenuItem("Find its album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.lookUp(ctx, "$artist ${t.title}") })
         if (artist.isNotBlank()) add(MenuItem("More by $artist on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, artist) })
         add(MenuItem("Search this song on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, listOf(artist, t.title).filter { it.isNotBlank() }.joinToString(" "), "songs") })
+        add(MenuItem(if (Library.isLinkedFile(t)) "Remove from library…" else "Delete from library…", Icons.Filled.Delete, Pal.RedInk) { deleting = true })
     }
     // Items that open a dialog of their own keep the menu from closing first.
     ActionMenu(t.title, t.shownArtist + if (t.album.isNotBlank()) " · ${t.album}" else "", onDismiss = {
-        if (!addTo) onDismiss()
+        if (!addTo && !deleting) onDismiss()
     }, items = items, leading = { Thumb(t, 56.dp) })
 }
 
@@ -184,17 +212,20 @@ fun SongMenu(
 fun AlbumMenu(al: Album, c: MediaController?, onDismiss: () -> Unit, onOpenNow: () -> Unit, showOpen: Boolean = true) {
     val ctx = LocalContext.current
     var addTo by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     if (addTo) { AddToPlaylistDialog(al.tracks, onDismiss = { addTo = false; onDismiss() }); return }
+    if (editing) { EditAlbumDialog(al, onDismiss = { editing = false; onDismiss() }); return }
     val items = buildList {
         if (showOpen) add(MenuItem("Open album", Icons.Filled.Album) { LibNav.showAlbum(al.key) })
         addAll(listActions(c, al.tracks, { addTo = true }, onOpenNow))
+        add(MenuItem("Edit album details", Icons.Filled.Edit) { editing = true })
         if (al.artist != "Unknown artist") add(MenuItem("Go to artist · ${al.artist}", Icons.Filled.Person) { LibNav.showArtist(al.artist) })
         if (al.title != "Unknown album") add(MenuItem("Album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) {
             YtImport.goToAlbum(ctx, if (al.artist == "Unknown artist") "" else al.artist, al.title)
         })
         if (al.artist != "Unknown artist") add(MenuItem("More by ${al.artist} on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, al.artist) })
     }
-    ActionMenu(al.title, "${al.artist} · ${al.tracks.size} songs", { if (!addTo) onDismiss() }, items, leading = { Thumb(al.tracks.first(), 56.dp) })
+    ActionMenu(al.title, "${al.artist} · ${al.tracks.size} songs", { if (!addTo && !editing) onDismiss() }, items, leading = { Thumb(al.tracks.first(), 56.dp) })
 }
 
 /** Long-press menu on an artist in the library. */
@@ -203,13 +234,25 @@ fun ArtistMenu(name: String, tracks: List<Track>, c: MediaController?, onDismiss
     val ctx = LocalContext.current
     var addTo by remember { mutableStateOf(false) }
     val ordered = remember(tracks) { Library.albumsOf(tracks).flatMap { it.tracks } }
+    var renaming by remember { mutableStateOf(false) }
     if (addTo) { AddToPlaylistDialog(ordered, onDismiss = { addTo = false; onDismiss() }); return }
+    if (renaming) {
+        NameDialog("Rename artist", if (name == "Unknown artist") "" else name, "Rename", onDismiss = { renaming = false; onDismiss() }) { n ->
+            // Every song by this artist gets the new name (kept as an edit; the files aren't changed).
+            Credits.setMany(tracks.associate { t -> t.uri to Credit(t.title, n, t.album) })
+            Library.refreshCredits()
+            if (LibNav.artist == name) LibNav.artist = n
+            renaming = false; onDismiss()
+        }
+        return
+    }
     val items = buildList {
         if (showOpen) add(MenuItem("Open artist", Icons.Filled.Person) { LibNav.showArtist(name) })
         addAll(listActions(c, ordered, { addTo = true }, onOpenNow))
+        add(MenuItem(if (name == "Unknown artist") "Name this artist" else "Rename artist", Icons.Filled.Edit) { renaming = true })
         if (name != "Unknown artist") add(MenuItem("$name on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, name) })
     }
-    ActionMenu(name, "${tracks.size} songs", { if (!addTo) onDismiss() }, items)
+    ActionMenu(name, "${tracks.size} songs", { if (!addTo && !renaming) onDismiss() }, items)
 }
 
 /** Picks a playlist (or makes a new one) and adds the songs to it. */
@@ -257,7 +300,7 @@ fun NameDialog(title: String, initial: String, okLabel: String, onDismiss: () ->
                     .fillMaxWidth()
                     .focusRequester(focus)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(2.dp, Pal.Border, RoundedCornerShape(10.dp))
+                    .background(Pal.Card)
                     .padding(horizontal = 12.dp, vertical = 14.dp),
             )
             Spacer(Modifier.height(12.dp))
@@ -288,4 +331,52 @@ fun ConfirmDialog(title: String, text: String, okLabel: String, onDismiss: () ->
             }
         }
     }
+}
+
+
+/** Edit an album's name and artist for all its songs at once. */
+@Composable
+fun EditAlbumDialog(al: Album, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(if (al.title == "Unknown album") "" else al.title) }
+    var artist by remember { mutableStateOf(if (al.artist == "Unknown artist") "" else al.artist) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Pal.White).padding(16.dp)) {
+            Cond("Edit album details", 22.sp, color = Pal.Ink)
+            Body("${al.tracks.size} songs", 14.sp)
+            Spacer(Modifier.height(10.dp))
+            SectionLabel("Album")
+            Field(title) { title = it }
+            Spacer(Modifier.height(8.dp))
+            SectionLabel("Artist (for every song on it)")
+            Field(artist) { artist = it }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DButton(onDismiss, Modifier.weight(1f)) { Cond("Cancel", 19.sp) }
+                DButton({
+                    val newArtist = artist.trim()
+                    Credits.setMany(al.tracks.associate { t ->
+                        t.uri to Credit(t.title, newArtist.ifBlank { t.artist }, title.trim())
+                    })
+                    Library.refreshCredits()
+                    val newKey = "${newArtist.ifBlank { al.artist }}|${title.trim().ifBlank { "Unknown album" }}"
+                    if (LibNav.album == al.key) LibNav.album = newKey
+                    onDismiss()
+                }, Modifier.weight(1f), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) { Cond("Save", 19.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit) {
+    BasicTextField(
+        value, onChange, singleLine = true,
+        textStyle = TextStyle(fontFamily = Barlow, fontSize = 19.sp, color = Pal.Ink),
+        cursorBrush = SolidColor(Pal.Ink),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Pal.Card)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+    )
 }

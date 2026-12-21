@@ -170,6 +170,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     // Like YouTube Music: at the top of the page, swipe down anywhere to go back.
     val pull = rememberPullDown(startHidden = true)
     LaunchedEffect(Unit) { pull.enter() }
+    androidx.compose.runtime.DisposableEffect(pull) {
+        NowFade.state = pull
+        onDispose { if (NowFade.state === pull) NowFade.state = null }
+    }
 
     val dur = s.duration
     val pos = s.position
