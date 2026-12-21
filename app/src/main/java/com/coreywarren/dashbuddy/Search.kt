@@ -601,7 +601,8 @@ fun SearchScreen(c: MediaController?, onOpenNow: () -> Unit, onFixCredits: (Stri
                         Pal.Green, highlight(name, q), AnnotatedString("${list.size} songs"),
                         onClick = { keepQuery(); Search.open = false; LibNav.showArtist(name) },
                         onLong = { artistMenu = name },
-                        leading = { ArtistCovers(list) },
+                        leading = {},
+                        afterText = { ArtistCovers(list) },
                     )
                 }
             }
@@ -701,6 +702,7 @@ private fun ResultRow(
     onClick: () -> Unit,
     onLong: () -> Unit,
     leading: @Composable () -> Unit,
+    afterText: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -714,11 +716,23 @@ private fun ResultRow(
     ) {
         Box(Modifier.width(6.dp).height(64.dp).background(stripe))
         Spacer(Modifier.width(10.dp))
-        leading()
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(title, color = Pal.Ink, fontFamily = BarlowCond, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = Pal.Dim, fontFamily = Barlow, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (afterText == null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(title, color = Pal.Ink, fontFamily = BarlowCond, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = Pal.Dim, fontFamily = Barlow, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            // Name first, covers right after it; a long name gives way and scrolls so the covers always show.
+            Spacer(Modifier.width(4.dp))
+            Column(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
+                Text(title, Modifier.marquee(), color = Pal.Ink, fontFamily = BarlowCond, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1)
+                Text(sub, Modifier.marquee(), color = Pal.Dim, fontFamily = Barlow, fontSize = 14.sp, maxLines = 1)
+            }
+            Spacer(Modifier.width(14.dp))
+            afterText()
+            Spacer(Modifier.weight(0.0001f))
         }
         Spacer(Modifier.width(10.dp))
     }

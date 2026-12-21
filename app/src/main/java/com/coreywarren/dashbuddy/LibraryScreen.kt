@@ -365,7 +365,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                     "time" -> " · " + minutesText(listened(list))
                                     else -> ""
                                 }
-                                StripeRow(Pal.Green, name, "${list.size} songs$extra", { openArtist = name }, onLongClick = { artistMenu = name }, leading = { ArtistCovers(list) })
+                                StripeRow(Pal.Green, name, "${list.size} songs$extra", { openArtist = name }, onLongClick = { artistMenu = name }, afterText = { ArtistCovers(list) })
                             }
                             "playlists" -> {
                                 item {

@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.layout.width
+
 import androidx.compose.ui.zIndex
 
 import android.content.ComponentName
@@ -371,9 +373,15 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
             }
         )
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The song's cover.
+            val cur = androidx.compose.runtime.remember(s.mediaId, Library.tracks) { Library.tracks.firstOrNull { it.uri == s.mediaId } }
+            if (cur != null) {
+                Thumb(cur, 52.dp)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Cond(s.title.ifBlank { "Playing" }, 19.sp, Modifier.fillMaxWidth().marquee(), color = Pal.Ink)
                 Row {

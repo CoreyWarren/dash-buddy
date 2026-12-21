@@ -104,7 +104,9 @@ fun Thumb(t: Track, size: Dp = 56.dp) {
 @Composable
 fun ArtistCovers(tracks: List<Track>, size: Dp = 48.dp) {
     val covers = androidx.compose.runtime.remember(tracks) {
-        tracks.distinctBy { it.artKey }.sortedByDescending { t -> tracks.count { it.artKey == t.artKey } }.take(3)
+        tracks.distinctBy { it.artKey }
+            .sortedWith(compareByDescending<Track> { it.album.isNotBlank() }.thenByDescending { t -> tracks.count { it.artKey == t.artKey } })
+            .take(3)
     }
     val step = size * 0.42f
     Box(Modifier.size(width = size + step * (covers.size - 1).coerceAtLeast(0), height = size)) {

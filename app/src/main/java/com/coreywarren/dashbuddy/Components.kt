@@ -151,6 +151,8 @@ fun StripeRow(
     onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** Shown right after the text (e.g. an artist's covers): the text gives way so this always shows, and scrolls if cut off. */
+    afterText: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -168,9 +170,19 @@ fun StripeRow(
             leading()
             Box(Modifier.width(12.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Cond(title, 20.sp, color = Pal.Ink)
-            if (sub.isNotEmpty()) Body(sub, 14.sp, maxLines = 1)
+        if (afterText != null) {
+            Column(Modifier.weight(1f, fill = false)) {
+                Cond(title, 20.sp, Modifier.marquee(), color = Pal.Ink)
+                if (sub.isNotEmpty()) Body(sub, 14.sp, Modifier.marquee(), maxLines = 1)
+            }
+            Box(Modifier.width(14.dp))
+            afterText()
+            Box(Modifier.weight(0.0001f))
+        } else {
+            Column(Modifier.weight(1f)) {
+                Cond(title, 20.sp, color = Pal.Ink)
+                if (sub.isNotEmpty()) Body(sub, 14.sp, maxLines = 1)
+            }
         }
         trailing?.invoke()
     }
