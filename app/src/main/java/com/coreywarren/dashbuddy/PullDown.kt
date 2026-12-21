@@ -73,7 +73,8 @@ fun Modifier.pullDownToClose(
     val close by rememberUpdatedState(onClose)
     val on by rememberUpdatedState(enabled)
     val farPx = with(density) { 120.dp.toPx() }
-    val stillPx = with(density) { 120.dp.toPx() } // slower than this (per second) counts as a stopped finger
+    val stillPx = with(density) { 120.dp.toPx() } // moving up faster than this (per second) sends it home
+    val throwPx = with(density) { 700.dp.toPx() } // moving down faster than this closes it
     this
         .onGloballyPositioned { state.root = it }
         .graphicsLayer {
@@ -119,15 +120,19 @@ fun Modifier.pullDownToClose(
                 if (taking) {
                     val v = tracker.calculateVelocity().y
                     val height = (state.root?.size?.height ?: 2000).toFloat()
-                    // Go by the direction your finger was moving when you let go:
-                    // still moving down closes it, moving back up sends it home, and only
-                    // a finger that stopped is judged by how far it was pulled.
+                    // Both where the page is and where your finger was heading decide it:
+                    // - moving back up when you let go: it glides home, wherever it is;
+                    // - a real downward throw: it closes;
+                    // - otherwise, where the page would coast to decides: past 40% of the screen
+                    //   it closes, above that it goes back up. So a slow drag that ends low on the
+                    //   screen closes, and one that ends near the top goes back.
+                    val coast = state.offset + v * 0.12f
                     val go = when {
                         v < -stillPx -> false
-                        v > stillPx -> state.offset > slop
-                        else -> state.offset > farPx
+                        v > throwPx -> true
+                        else -> coast > height * 0.4f
                     }
-                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px speed=${v.toInt()}px/s -> " + if (go) "close" else "spring back")
+                    DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px of ${height.toInt()} speed=${v.toInt()}px/s coast=${coast.toInt()} -> " + if (go) "close" else "spring back")
                     state.settling = scope.launch {
                         if (go) {
                             // Carry the throw through and off the bottom, then leave.
