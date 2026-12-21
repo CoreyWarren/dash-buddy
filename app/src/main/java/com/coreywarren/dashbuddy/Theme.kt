@@ -38,6 +38,9 @@ object Pal {
     val GreenTint = Color(0xFFE3F2E6)
     val Violet = Color(0xFF6B3FA0)
     val VioletInk = Color(0xFF3E2260)
+    val VioletTint = Color(0xFFF0EAF7)
+    /** Unselected tabs: clearly quieter than the selected one. */
+    val Faint = Color(0xFFA3A9B1)
     val Amber = Color(0xFFC77700)
     val White = Color.White
 }

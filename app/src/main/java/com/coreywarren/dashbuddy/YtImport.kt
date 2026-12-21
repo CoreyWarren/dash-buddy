@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -83,6 +84,13 @@ object YtImport {
     val titles = HashMap<String, String>()
     private val queue = ArrayDeque<Pair<YtEntry, String>>()
     private val activePids = HashSet<String>()
+    /** Which download process is working on which song, so one song can be cancelled. */
+    private val pidOf = HashMap<String, String>()
+    private val cancelled = HashSet<String>()
+    /** Where each downloaded song was saved, so a download can be undone. */
+    private val savedAt = HashMap<String, Uri>()
+    /** An album or playlist to download as soon as its song list has loaded. */
+    private var autoGet: String? = null
     private val lock = Any()
     private var running = 0
     @Volatile private var stopAll = false
@@ -299,6 +307,7 @@ object YtImport {
         if (raw.isEmpty()) return
         val target = normalize(raw)
         opened[target]?.let { showCollection(it, isList = it.entries.size > 1 || target.contains("list=")); return }
+        autoGet = null
         // Show the album straight away (title and cover from the search), then fill in its songs.
         if (placeholder != null) { skip.clear(); folderName = safeFolder(placeholder.title); view = placeholder; viewLoading = true }
         lookup(ctx, "Finding songs…") { pid, current ->
@@ -374,9 +383,14 @@ object YtImport {
     /** Adds the chosen songs of the open album or playlist to the download queue. */
     fun enqueue(ctx: Context) {
         val c = view ?: return
+        val picks = c.entries.filter { skip[it.id] != true }
+        enqueueList(ctx, c, folderName, picks)
+    }
+
+    private fun enqueueList(ctx: Context, c: YtCollection, folderWanted: String, entries: List<YtEntry>) {
         if (Library.treeUri == null) { say("Choose your music folder in Library first.", error = true); return }
-        val folder = safeFolder(folderName).ifBlank { "YouTube" }
-        val picks = c.entries.filter { skip[it.id] != true && state[it.id].let { s -> s == null || s == ItemState.Failed } }
+        val folder = safeFolder(folderWanted).ifBlank { "YouTube" }
+        val picks = entries.filter { state[it.id].let { s -> s == null || s == ItemState.Failed } }
         if (picks.isEmpty()) return
         val app = ctx.applicationContext
         stopAll = false
@@ -386,11 +400,97 @@ object YtImport {
                 titles[e.id] = e.title
                 state[e.id] = ItemState.Queued
                 progress[e.id] = 0f
+                cancelled.remove(e.id)
                 queue.addLast(e to folder)
             }
         }
         runCatching { app.startForegroundService(Intent(app, ImportService::class.java)) }
         startWorkers(app)
+    }
+
+    /** Downloads one song right away. */
+    fun downloadEntry(ctx: Context, c: YtCollection, e: YtEntry) {
+        val folder = if (c.entries.size > 1) c.title else "YouTube"
+        enqueueList(ctx, YtCollection(c.url, if (c.entries.size > 1) c.title else e.title, c.artist, c.cover, listOf(e)), folder, listOf(e))
+    }
+
+    /** Downloads a search result without opening it: a song straight away, an album once its songs load. */
+    fun downloadHit(ctx: Context, h: YtHit) {
+        if (h.isSong) {
+            val e = hitEntries[h.url] ?: Regex("""[?&]v=([\w-]{6,})""").find(h.url)?.groupValues?.get(1)?.let { YtEntry(it, h.title, h.sub, 0) }
+            if (e != null) { enqueueList(ctx, YtCollection(h.url, h.title, h.sub, h.thumb, listOf(e)), "YouTube", listOf(e)); return }
+        }
+        val target = normalize(h.url)
+        opened[target]?.let { enqueueList(ctx, it, it.title, it.entries); return }
+        autoGet = target
+        lookup(ctx, "Finding songs…") { pid, _ ->
+            val o = json(ctx, target, pid = pid)
+            val arr = o.optJSONArray("entries")
+            val entries = if (arr != null) (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { toEntry(it) } else listOfNotNull(toEntry(o))
+            val title = clean(o.optString("title")).removePrefix("Album - ").ifEmpty { h.title }
+            val c = YtCollection(target, title, artistOf(o).ifEmpty { h.sub }, thumbOf(o).ifEmpty { h.thumb }, entries)
+            ui {
+                opened[target] = c
+                if (autoGet == target) {
+                    autoGet = null
+                    if (entries.isEmpty()) say("No songs found. It may be private or empty.", error = true)
+                    else enqueueList(ctx, c, c.title, c.entries)
+                }
+            }
+        }
+    }
+
+    /** Cancels one song: takes it out of the queue, or stops it mid-download. */
+    fun cancel(id: String) {
+        var wasQueued = false
+        val pid = synchronized(lock) {
+            val i = queue.indexOfFirst { it.first.id == id }
+            if (i >= 0) { queue.removeAt(i); wasQueued = true; null }
+            else { cancelled.add(id); pidOf[id] }
+        }
+        if (wasQueued) { state.remove(id); progress.remove(id) }
+        pid?.let { runCatching { YoutubeDL.getInstance().destroyProcessById(it) } }
+    }
+
+    /** Cancels everything left in one album or playlist and takes it off the list. */
+    fun cancelJob(j: YtJob) {
+        j.ids.filter { pending(it) }.forEach { cancel(it) }
+        jobs.remove(j)
+    }
+
+    /** Takes a finished album off the list (the songs stay in your library). */
+    fun removeJob(j: YtJob) { jobs.remove(j) }
+
+    /** The library song a download became, if it can be found. */
+    fun savedUri(id: String): Uri? = savedAt[id]
+        ?: Library.rawTracks.firstOrNull { it.name.contains("[$id]") }?.uri?.let(Uri::parse)
+
+    /** Undoes a download: deletes the song from your music folder and lets it be downloaded again. */
+    fun deleteDownload(ctx: Context, id: String) {
+        val app = ctx.applicationContext
+        val uri = savedUri(id)
+        scope.launch {
+            val ok = uri != null && runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }.getOrDefault(false)
+            forgetArchive(app, id)
+            ui {
+                savedAt.remove(id)
+                state.remove(id)
+                if (!ok) say("Couldn't find that song's file. It can be downloaded again.")
+            }
+            withContext(Dispatchers.Main) { Library.scan(app, force = true) }
+        }
+    }
+
+    /** Lets a song marked "Already downloaded" be downloaded again. */
+    fun forget(ctx: Context, id: String) {
+        val app = ctx.applicationContext
+        scope.launch { forgetArchive(app, id); ui { state.remove(id) } }
+    }
+
+    private fun forgetArchive(ctx: Context, id: String) {
+        val f = File(ctx.filesDir, "yt-archive.txt")
+        if (!f.exists()) return
+        runCatching { f.writeText(f.readLines().filter { it.isNotBlank() && !it.trim().endsWith(" $id") }.joinToString("\n", postfix = "\n")) }
     }
 
     private fun startWorkers(app: Context) {
@@ -414,8 +514,9 @@ object YtImport {
                 note(app)
                 var lastP = 0L
                 val dir = File(app.cacheDir, "yt/${e.id}").apply { deleteRecursively(); mkdirs() }
-                synchronized(lock) { activePids.add(pid) }
-                val result = try {
+                synchronized(lock) { activePids.add(pid); pidOf[e.id] = pid }
+                var added: Uri? = null
+                var result = try {
                     run(app, {
                         YoutubeDLRequest("https://music.youtube.com/watch?v=${e.id}").apply {
                             addOption("-f", "bestaudio[ext=m4a]/bestaudio")
@@ -444,15 +545,25 @@ object YtImport {
                     }.orEmpty()
                     when {
                         audio.isEmpty() -> ItemState.Had
-                        Library.addDownloaded(app, audio.first(), folder) -> ItemState.Done
-                        else -> ItemState.Failed
+                        else -> {
+                            added = Library.addDownloaded(app, audio.first(), folder)
+                            if (added != null) ItemState.Done else ItemState.Failed
+                        }
                     }
                 } catch (ex: Exception) {
-                    if (stopAll) null else ItemState.Failed
+                    if (stopAll || synchronized(lock) { e.id in cancelled }) null else ItemState.Failed
                 } finally {
-                    synchronized(lock) { activePids.remove(pid) }
+                    synchronized(lock) { activePids.remove(pid); pidOf.remove(e.id) }
                     dir.deleteRecursively()
                 }
+                // Cancelled just as it finished: undo it.
+                if (synchronized(lock) { cancelled.remove(e.id) }) {
+                    added?.let { u -> runCatching { DocumentsContract.deleteDocument(app.contentResolver, u) } }
+                    if (result == ItemState.Done) forgetArchive(app, e.id)
+                    added = null
+                    result = null
+                }
+                added?.let { u -> ui { savedAt[e.id] = u } }
                 ui { if (result == null) state.remove(e.id) else state[e.id] = result }
                 if (result == ItemState.Done && ++sinceScan >= 5) {
                     sinceScan = 0

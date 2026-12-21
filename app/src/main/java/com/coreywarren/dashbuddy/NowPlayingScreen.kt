@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -180,29 +181,53 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
 
     val controls: @Composable () -> Unit = {
         Spacer(Modifier.height(10.dp))
-        // Hold the title for the song menu (find the album on YouTube Music, and so on).
+        // Hold the title for the song menu; tap the artist or album to go to it, hold for more.
         var showMenu by remember { mutableStateOf(false) }
+        var showArtistMenu by remember { mutableStateOf(false) }
+        var showAlbumMenu by remember { mutableStateOf(false) }
+        val cur = Library.tracks.firstOrNull { it.uri == s.mediaId }
         Cond(
             s.title.ifBlank { "Untitled" }, 28.sp,
             Modifier.pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
             color = Pal.Ink,
         )
         if (showMenu) {
-            Library.tracks.firstOrNull { it.uri == s.mediaId }?.let { t ->
-                SongMenu(t, c, onDismiss = { showMenu = false }, onFixCredits = null)
-            } ?: run { showMenu = false }
+            if (cur != null) SongMenu(cur, c, onDismiss = { showMenu = false }, onFixCredits = null) else showMenu = false
         }
-        // Artist and album on one line to save room.
-        Text(
-            buildAnnotatedString {
-                append(s.artist)
-                if (s.album.isNotBlank()) {
-                    append("  ·  ")
-                    withStyle(SpanStyle(color = Pal.Blue)) { append(s.album) }
-                }
-            },
-            color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        if (showArtistMenu) {
+            val list = cur?.let { t -> Library.tracks.filter { it.groupArtist == t.groupArtist } }.orEmpty()
+            if (cur != null && list.isNotEmpty()) ArtistMenu(cur.groupArtist, list, c, onDismiss = { showArtistMenu = false }, onOpenNow = {})
+            else showArtistMenu = false
+        }
+        if (showAlbumMenu) {
+            val al = cur?.let { t -> Library.albumsOf(Library.tracks.filter { it.albumKey == t.albumKey }).firstOrNull() }
+            if (al != null) AlbumMenu(al, c, onDismiss = { showAlbumMenu = false }, onOpenNow = {}) else showAlbumMenu = false
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                s.artist,
+                Modifier.weight(1f, fill = false).pointerInput(s.mediaId) {
+                    detectTapGestures(
+                        onTap = { cur?.let { if (it.groupArtist != "Unknown artist") { LibNav.showArtist(it.groupArtist) } } },
+                        onLongPress = { showArtistMenu = true },
+                    )
+                },
+                color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (s.album.isNotBlank()) {
+                Text("  ·  ", color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1)
+                Text(
+                    s.album,
+                    Modifier.weight(1f, fill = false).pointerInput(s.mediaId) {
+                        detectTapGestures(
+                            onTap = { cur?.let { LibNav.showAlbum(it.albumKey) } },
+                            onLongPress = { showAlbumMenu = true },
+                        )
+                    },
+                    color = Pal.Blue, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
 
         PrecisionSeekBar(
             position = pos, duration = dur, a = Hub.a, b = Hub.b, rangeEnd = rangeEnd, vibrate = Hub.vibrate,
@@ -242,34 +267,29 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
 
-        // Shuffle, repeat and the queue
+        // Shuffle, repeat, the queue and Add to playlist
+        var addToPlaylist by remember { mutableStateOf(false) }
+        if (addToPlaylist) {
+            val t = Library.tracks.firstOrNull { it.uri == s.mediaId }
+            if (t != null) AddToPlaylistDialog(listOf(t), onDismiss = { addToPlaylist = false }) else addToPlaylist = false
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val shuf = QueueOps.shuffled
-            DButton(
-                { QueueOps.setShuffle(c, !shuf) }, Modifier.weight(1f),
-                bg = if (shuf) Pal.GreenTint else Pal.Card, fg = if (shuf) Pal.GreenInk else Pal.Ink,
-                border = if (shuf) Pal.Green else Pal.Border, desc = if (shuf) "Shuffle on" else "Shuffle off",
-            ) { Ic(Icons.Filled.Shuffle, 24.dp); Cond("Shuffle", 18.sp) }
+            SmallToggle(Icons.Filled.Shuffle, "Shuffle", shuf, Modifier.weight(1f)) { QueueOps.setShuffle(c, !shuf) }
             val rep = s.repeat
-            DButton(
-                {
-                    c?.repeatMode = when (rep) {
-                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                        else -> Player.REPEAT_MODE_OFF
-                    }
-                }, Modifier.weight(1f),
-                bg = if (rep != Player.REPEAT_MODE_OFF) Pal.GreenTint else Pal.Card,
-                fg = if (rep != Player.REPEAT_MODE_OFF) Pal.GreenInk else Pal.Ink,
-                border = if (rep != Player.REPEAT_MODE_OFF) Pal.Green else Pal.Border,
-                desc = when (rep) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat off" },
+            SmallToggle(
+                if (rep == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                when (rep) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat" },
+                rep != Player.REPEAT_MODE_OFF, Modifier.weight(1f),
             ) {
-                Ic(if (rep == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat, 24.dp)
-                Cond(when (rep) { Player.REPEAT_MODE_ALL -> "All"; Player.REPEAT_MODE_ONE -> "One"; else -> "Repeat" }, 18.sp)
+                c?.repeatMode = when (rep) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
             }
-            DButton({ showQueue = true }, Modifier.weight(1f), desc = "Queue") {
-                Ic(Icons.Filled.QueueMusic, 24.dp); Cond("Queue", 18.sp)
-            }
+            SmallToggle(Icons.Filled.QueueMusic, "Queue", false, Modifier.weight(1f)) { showQueue = true }
+            SmallToggle(Icons.Filled.PlaylistAdd, "Playlist", false, Modifier.weight(1f)) { addToPlaylist = true }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -466,7 +486,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
                 // About 350 dp is needed below the artwork for the title, seek bar and buttons.
-                val artSize = minOf(maxWidth - 32.dp, maxHeight - 362.dp).coerceAtLeast(160.dp)
+                val artSize = minOf(maxWidth - 32.dp, maxHeight - 366.dp).coerceAtLeast(160.dp)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(12.dp))
                     Artwork(
@@ -621,6 +641,22 @@ private fun EmptyNowPlaying(onBack: () -> Unit) {
                     Ic(Icons.Filled.LibraryMusic, 24.dp); Cond("Go to Library", 20.sp)
                 }
             }
+        }
+    }
+}
+
+
+/** A compact button with the icon above its label, so four fit in a row. */
+@Composable
+private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    DButton(
+        onClick, modifier,
+        bg = if (on) Pal.GreenTint else Pal.Card, fg = if (on) Pal.GreenInk else Pal.Ink,
+        border = if (on) Pal.Green else Pal.Border, minHeight = 60.dp, desc = label,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Ic(icon, 24.dp)
+            Cond(label, 15.sp, maxLines = 1)
         }
     }
 }

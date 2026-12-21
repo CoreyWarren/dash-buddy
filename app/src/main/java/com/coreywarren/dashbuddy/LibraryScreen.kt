@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,7 +78,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         if (uri != null) scope.launch { Library.importFolder(ctx, uri, Library.addMode) }
     }
 
-    var section by rememberSaveable { mutableStateOf("songs") }
+    var section: String
+        get() = LibNav.section
+        set(v) { LibNav.section = v }
     var sort by rememberSaveable { mutableStateOf("az") }
     var sortAlbums by rememberSaveable { mutableStateOf("az") }
     var sortArtists by rememberSaveable { mutableStateOf("az") }
@@ -85,8 +91,20 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var menuUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
-    var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    var openAlbum: String?
+        get() = LibNav.album
+        set(v) { LibNav.album = v }
+    var openArtist: String?
+        get() = LibNav.artist
+        set(v) { LibNav.artist = v }
+    var openPlaylist: String?
+        get() = LibNav.playlist
+        set(v) { LibNav.playlist = v }
+    var albumMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    var artistMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Library.treeUri, Library.rawTracks) { Playlists.load(ctx) }
 
     val tracks = Library.tracks
     val albums = remember(tracks) { Library.albumsOf(tracks) }
@@ -115,10 +133,11 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     val rawTitles = remember(Library.rawTracks) { Library.rawTracks.associate { it.uri to it.title } }
     val suggestions = remember(tracks, Library.ignoredNames) { Smart.suggestions(tracks, rawTitles, Library.ignoredNames) }
 
-    BackHandler(enabled = openAlbum != null || openArtist != null || openName != null) {
+    BackHandler(enabled = openAlbum != null || openArtist != null || openPlaylist != null || openName != null) {
         when {
             openName != null -> openName = null
             openAlbum != null -> openAlbum = null
+            openPlaylist != null -> openPlaylist = null
             else -> openArtist = null
         }
     }
@@ -141,25 +160,46 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         return
     }
 
-    // Long-press menu on a song.
+    // Long-press menus.
     menuUri?.let { u ->
         tracks.firstOrNull { it.uri == u }?.let { t ->
             SongMenu(t, c, onDismiss = { menuUri = null }, onFixCredits = { editUri = t.uri })
         }
     }
+    albumMenu?.let { k -> albums.firstOrNull { it.key == k }?.let { al ->
+        AlbumMenu(al, c, onDismiss = { albumMenu = null }, onOpenNow = onOpenNow, showOpen = openAlbum != k)
+    } }
+    artistMenu?.let { n -> artists.firstOrNull { it.first == n }?.let { (name, list) ->
+        ArtistMenu(name, list, c, onDismiss = { artistMenu = null }, onOpenNow = onOpenNow, showOpen = openArtist != n || openAlbum != null)
+    } }
+    playlistMenu?.let { id -> Playlists.list.firstOrNull { it.id == id }?.let { p ->
+        PlaylistMenu(p, c, onDismiss = { playlistMenu = null }, onOpenNow = onOpenNow)
+    } }
+    if (newPlaylist) NameDialog("New playlist", "", "Create", onDismiss = { newPlaylist = false }) { n ->
+        newPlaylist = false
+        scope.launch { Playlists.create(ctx, n, emptyList())?.let { openPlaylist = it.id } }
+    }
 
-    val inDetail = openAlbum != null || openArtist != null
+    val playlistOpen = openPlaylist?.let { id -> Playlists.list.firstOrNull { it.id == id } }
+    val inDetail = openAlbum != null || openArtist != null || playlistOpen != null
     // Remembers the scroll position of each list and each album or artist page separately.
     val views = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = when {
                 openAlbum != null -> "Album"
+                playlistOpen != null -> "Playlist"
                 openArtist != null -> "Artist"
                 else -> "Library"
             },
             left = {
-                if (inDetail) IconBtn(Icons.Filled.ArrowBack, "Back") { if (openAlbum != null) openAlbum = null else openArtist = null }
+                if (inDetail) IconBtn(Icons.Filled.ArrowBack, "Back") {
+                    when {
+                        openAlbum != null -> openAlbum = null
+                        openPlaylist != null -> openPlaylist = null
+                        else -> openArtist = null
+                    }
+                }
             },
             right = {
                 if (Library.treeUri != null && !inDetail) {
@@ -192,13 +232,20 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         val artist = openArtist?.let { n -> artists.firstOrNull { it.first == n } }
 
         when {
-            album != null -> views.SaveableStateProvider("album:${album.key}") { AlbumDetail(album, c, onOpenNow) { menuUri = it } }
+            album != null -> views.SaveableStateProvider("album:${album.key}") {
+                AlbumDetail(album, c, onOpenNow, onMenu = { menuUri = it }, onAlbumMenu = { albumMenu = album.key }, onArtist = { openAlbum = null; openArtist = album.artist })
+            }
+            playlistOpen != null -> views.SaveableStateProvider("playlist:${playlistOpen.id}") {
+                PlaylistDetail(playlistOpen, c, onOpenNow, onFixCredits = { editUri = it })
+            }
             artist != null -> views.SaveableStateProvider("artist:${artist.first}") {
                 val artistAlbums = remember(artist) { Library.albumsOf(artist.second) }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
                         Spacer(Modifier.height(12.dp))
-                        Cond(artist.first, 30.sp, color = Pal.Ink, maxLines = 2)
+                        Box(Modifier.pointerInput(artist.first) { detectTapGestures(onLongPress = { artistMenu = artist.first }) }) {
+                            Cond(artist.first, 30.sp, color = Pal.Ink, maxLines = 2)
+                        }
                         Body("${artistAlbums.size} albums · ${artist.second.size} songs", 15.sp)
                         Spacer(Modifier.height(10.dp))
                         PlayShuffleRow(
@@ -208,7 +255,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                     }
                     items(artistAlbums, key = { it.key }) { al ->
-                        StripeRow(Pal.Blue, al.title, listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), { openAlbum = al.key }, leading = { Thumb(al.tracks.first()) })
+                        StripeRow(Pal.Blue, al.title, listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), { openAlbum = al.key }, onLongClick = { albumMenu = al.key }, leading = { Thumb(al.tracks.first()) })
                     }
                 }
             }
@@ -219,6 +266,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         SectionTab("Songs", section == "songs", Pal.Ink, Pal.Card, Pal.Ink, Modifier.weight(1f)) { section = "songs" }
                         SectionTab("Albums", section == "albums", Pal.Blue, Pal.BlueTint, Pal.BlueInk, Modifier.weight(1f)) { section = "albums" }
                         SectionTab("Artists", section == "artists", Pal.Green, Pal.GreenTint, Pal.GreenInk, Modifier.weight(1f)) { section = "artists" }
+                        SectionTab("Lists", section == "playlists", Pal.Violet, Pal.VioletTint, Pal.VioletInk, Modifier.weight(1f)) { section = "playlists" }
                     }
                     val emptyLib = tracks.isEmpty() && !Library.scanning
                     views.SaveableStateProvider("list:$section") {
@@ -226,13 +274,13 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         item {
                             Spacer(Modifier.height(10.dp))
                             // Sorting for whichever list is showing.
-                            val options = when (section) {
+                            val options = if (section == "playlists") emptyList() else when (section) {
                                 "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "added" to "Newest")
                                 "artists" -> listOf("az" to "A–Z", "count" to "Most songs")
                                 else -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
                             }
                             val current = when (section) { "albums" -> sortAlbums; "artists" -> sortArtists; else -> sort }
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (options.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 options.forEach { (k, label) ->
                                     Chip(label, current == k) {
                                         when (section) { "albums" -> sortAlbums = k; "artists" -> sortArtists = k; else -> sort = k }
@@ -272,10 +320,20 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         }
                         when (section) {
                             "albums" -> items(sortedAlbums, key = { it.key }) { al ->
-                                StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key }, leading = { Thumb(al.tracks.first()) })
+                                StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key }, onLongClick = { albumMenu = al.key }, leading = { Thumb(al.tracks.first()) })
                             }
                             "artists" -> items(sortedArtists, key = { it.first }) { (name, list) ->
-                                StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name })
+                                StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name }, onLongClick = { artistMenu = name })
+                            }
+                            "playlists" -> {
+                                item {
+                                    DButton({ newPlaylist = true }, Modifier.fillMaxWidth().padding(bottom = 10.dp), bg = Pal.White, fg = Pal.VioletInk, border = Pal.Violet) {
+                                        Ic(Icons.Filled.PlaylistAdd, 24.dp); Cond("New playlist", 19.sp)
+                                    }
+                                }
+                                items(Playlists.list, key = { it.id }) { p ->
+                                    StripeRow(Pal.Violet, p.name, "${p.entries.size} songs", { openPlaylist = p.id }, onLongClick = { playlistMenu = p.id })
+                                }
                             }
                             else -> {
                                 if (needCount > 0 || suggestions.isNotEmpty()) item {
@@ -307,7 +365,6 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                         onClick = { Library.play(c, songs, i); onOpenNow() },
                                         onLongClick = { menuUri = t.uri },
                                         leading = { Thumb(t) },
-                                        trailing = { IconBtn(Icons.Filled.Edit, "Fix credits for ${t.title}", 22.dp) { editUri = t.uri } },
                                     )
                                 }
                             }
@@ -348,28 +405,25 @@ private fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
 }
 
 @Composable
-private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit, onMenu: (String) -> Unit) {
+private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit, onMenu: (String) -> Unit, onAlbumMenu: () -> Unit, onArtist: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
-            Thumb(al.tracks.first(), 160.dp)
-            Spacer(Modifier.height(10.dp))
-            Cond(al.title, 30.sp, color = Pal.Ink, maxLines = 2)
-            Body(al.artist, 18.sp, maxLines = 1)
+            // Hold the cover or the name for the album menu; tap the artist to go to them.
+            Column(Modifier.pointerInput(al.key) { detectTapGestures(onLongPress = { onAlbumMenu() }) }) {
+                Thumb(al.tracks.first(), 160.dp)
+                Spacer(Modifier.height(10.dp))
+                Cond(al.title, 30.sp, color = Pal.Ink, maxLines = 2)
+            }
+            Box(Modifier.pointerInput(al.key) { detectTapGestures(onTap = { if (al.artist != "Unknown artist") onArtist() }, onLongPress = { onAlbumMenu() }) }) {
+                Body(al.artist, 18.sp, maxLines = 1, color = Pal.Blue)
+            }
             Body(listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), 15.sp, color = Pal.Blue)
             Spacer(Modifier.height(10.dp))
             PlayShuffleRow(
                 onPlay = { Library.play(c, al.tracks, 0); onOpenNow() },
                 onShuffle = { Library.play(c, al.tracks, al.tracks.indices.random(), shuffle = true); onOpenNow() },
             )
-            if (al.title != "Unknown album") {
-                Spacer(Modifier.height(10.dp))
-                val ctx = LocalContext.current
-                DButton(
-                    { YtImport.goToAlbum(ctx, if (al.artist == "Unknown artist") "" else al.artist, al.title) },
-                    Modifier.fillMaxWidth(), bg = Pal.White, fg = Pal.RedInk, border = Pal.Red, minHeight = 48.dp,
-                ) { Ic(Icons.Filled.SmartDisplay, 22.dp); Cond("Go to this album on YouTube Music", 18.sp) }
-            }
             Spacer(Modifier.height(12.dp))
         }
         itemsIndexed(al.tracks, key = { _, t -> t.uri }) { i, t ->

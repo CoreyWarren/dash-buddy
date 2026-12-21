@@ -307,9 +307,9 @@ object Library {
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
-    /** Saves a downloaded file into a folder (created if needed) inside the music folder. */
-    fun addDownloaded(ctx: Context, file: File, folder: String): Boolean {
-        val tree = treeUri ?: return false
+    /** Saves a downloaded file into a folder (created if needed) inside the music folder. Returns its address. */
+    fun addDownloaded(ctx: Context, file: File, folder: String): Uri? {
+        val tree = treeUri ?: return null
         return runCatching {
             val rootId = DocumentsContract.getTreeDocumentId(tree)
             val subId = children(ctx, tree, rootId).firstOrNull { it.isDir && it.name == folder }?.docId
@@ -317,10 +317,16 @@ object Library {
                     ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
                     DocumentsContract.Document.MIME_TYPE_DIR, folder,
                 )?.let { DocumentsContract.getDocumentId(it) }
-                ?: return false
-            if (children(ctx, tree, subId).any { !it.isDir && it.name == file.name && it.size == file.length() }) return true
-            copyInto(ctx, DocumentsContract.buildDocumentUriUsingTree(tree, subId), Uri.fromFile(file), file.name)
-        }.getOrDefault(false)
+                ?: return null
+            children(ctx, tree, subId).firstOrNull { !it.isDir && it.name == file.name && it.size == file.length() }?.let {
+                return DocumentsContract.buildDocumentUriUsingTree(tree, it.docId)
+            }
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, subId)
+            if (!copyInto(ctx, parent, Uri.fromFile(file), file.name)) return null
+            children(ctx, tree, subId).firstOrNull { !it.isDir && it.name == file.name }?.let {
+                DocumentsContract.buildDocumentUriUsingTree(tree, it.docId)
+            }
+        }.getOrNull()
     }
 
     /** Adds picked songs to the library by copying, moving or linking them. */

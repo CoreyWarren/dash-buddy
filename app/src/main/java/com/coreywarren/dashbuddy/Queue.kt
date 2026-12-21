@@ -68,26 +68,29 @@ object QueueOps {
         return (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
     }
 
-    fun playNext(c: MediaController?, t: Track) {
+    /** Adds songs after the current one, after any earlier Play next songs, in the order given. */
+    fun playNext(c: MediaController?, ts: List<Track>) {
         val cc = c ?: return
-        if (cc.mediaItemCount == 0) { Library.play(cc, listOf(t), 0); return }
+        if (ts.isEmpty()) return
+        if (cc.mediaItemCount == 0) { Library.play(cc, ts, 0); return }
         val cur = cc.currentMediaItemIndex
         // Forget Play next songs that have already played or were removed.
-        val upcoming = idsAfterCurrent(cc)
-        stacked.retainAll(upcoming.toSet())
+        stacked.retainAll(idsAfterCurrent(cc).toSet())
         var at = cur + 1
         for (i in cur + 1 until cc.mediaItemCount) {
             if (cc.getMediaItemAt(i).mediaId in stacked) at = i + 1
         }
-        cc.addMediaItem(at, t.toItem())
-        stacked.add(t.uri)
+        cc.addMediaItems(at, ts.map { it.toItem() })
+        stacked.addAll(ts.map { it.uri })
         if (cc.playbackState == androidx.media3.common.Player.STATE_IDLE) cc.prepare()
     }
 
-    fun addToQueue(c: MediaController?, t: Track) {
+    fun addToQueue(c: MediaController?, ts: List<Track>) {
         val cc = c ?: return
-        if (cc.mediaItemCount == 0) { Library.play(cc, listOf(t), 0); return }
-        cc.addMediaItem(t.toItem())
+        if (ts.isEmpty()) return
+        if (cc.mediaItemCount == 0) { Library.play(cc, ts, 0); return }
+        cc.addMediaItems(ts.map { it.toItem() })
+        if (cc.playbackState == androidx.media3.common.Player.STATE_IDLE) cc.prepare()
     }
 
     fun setShuffle(c: MediaController?, on: Boolean) {

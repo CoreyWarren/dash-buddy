@@ -3,7 +3,7 @@
 Ideas we've agreed are worth building, roughly in order.
 
 ## Next up
-1. **Playlists** – create, edit and reorder; saved as `.m3u8` in the music folder; "Make a playlist" from noticed names.
+1. **Make a playlist from noticed names** – one tap in Tidy up.
 2. **Faster, sturdier YouTube Music search** – talk to YouTube Music's own API (like ytmusicapi) instead of yt-dlp for search and browsing: sub-second results, an Artists filter with real artist pages (Albums, Singles, Top songs), Japanese names like 椎名林檎, proper album track lists. yt-dlp stays for downloads. The build runs a live test search so breakage is caught before release.
 3. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC, M4A and WAV tags so other players see them (credits are app-only for now).
 4. **Get music: new files** – the old Inbox idea: show new songs in Download (or Seal's folder), tag them and move them into the library in one step.
@@ -26,6 +26,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
+- 0.1.18 Playlists (.m3u8 in a Playlists folder, follow renamed songs, reorder, swipe to remove, rename, delete); Add to playlist on Now Playing; press-and-hold menus on songs, albums, artists, playlists, Now Playing artist/album and YouTube results; cancel any download on the spot; delete a finished download; download a result straight from search; song progress on the mini player; quieter unselected tabs instead of the red bar
 - 0.1.17 Queue (stacking Play next, Add to queue, drag to reorder, swipe to remove, played history); shuffle that keeps Play next working; loops, credits, play counts and artwork follow a song when it's renamed or moved
 - 0.1.16 Go to album (Dash Buddy, YouTube Music app or browser, set in Settings), from songs and album pages
 - 0.1.15 Faster Get music lookups; songs open instantly; albums show at once

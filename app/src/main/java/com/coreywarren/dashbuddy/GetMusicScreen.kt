@@ -1,5 +1,19 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.runtime.remember
+
+import androidx.compose.material.icons.filled.SmartDisplay
+
+import androidx.compose.material.icons.filled.ContentCopy
+
+import androidx.compose.material.icons.filled.FolderOpen
+
+import androidx.compose.material.icons.filled.Delete
+
+import androidx.compose.material.icons.filled.Close
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -143,6 +157,8 @@ fun GetMusicScreen() {
 
     val view = YtImport.view
     BackHandler(enabled = view != null) { YtImport.view = null }
+    var hitMenu by remember { mutableStateOf<YtHit?>(null) }
+    hitMenu?.let { h -> HitMenu(h, onDismiss = { hitMenu = null }) }
 
     fun download() {
         val ask = Build.VERSION.SDK_INT >= 33 &&
@@ -155,6 +171,9 @@ fun GetMusicScreen() {
             if (view != null) "Album" else "Get music",
             left = { if (view != null) IconBtn(Icons.Filled.ArrowBack, "Back to results") { YtImport.view = null } },
         )
+        // Search results and each album keep their own scroll position.
+        val lists = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        lists.SaveableStateProvider(view?.url ?: "search") {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item { Spacer(Modifier.height(12.dp)) }
 
@@ -224,7 +243,7 @@ fun GetMusicScreen() {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                items(view.entries, key = { it.id }) { e -> EntryRow(e, editable = true) }
+                items(view.entries, key = { it.id }) { e -> EntryRow(e, view, editable = true) }
             } else {
                 // ----- Search, links and downloads -----
                 item {
@@ -261,6 +280,7 @@ fun GetMusicScreen() {
                         StripeRow(
                             if (h.isSong) Pal.Border else Pal.Blue, h.title, h.sub,
                             onClick = { YtImport.openHit(ctx, h) },
+                            onLongClick = { hitMenu = h },
                             leading = { NetThumb(h.thumb) },
                         )
                     }
@@ -278,6 +298,7 @@ fun GetMusicScreen() {
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
         }
     }
 }
@@ -325,22 +346,59 @@ private fun Downloads() {
 
 @Composable
 private fun JobRow(j: YtJob, faded: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    val added = j.ids.count { YtImport.state[it] == ItemState.Done || YtImport.state[it] == ItemState.Had }
     val d = j.ids.count { YtImport.state[it] in setOf(ItemState.Done, ItemState.Had, ItemState.Failed) }
     val failed = j.ids.count { YtImport.state[it] == ItemState.Failed }
+    fun open() { YtImport.skip.clear(); YtImport.folderName = j.folder; YtImport.view = j.collection }
+    if (menu) ActionMenu(
+        j.collection.title.ifBlank { j.folder }, j.folder, onDismiss = { menu = false },
+        items = buildList {
+            add(MenuItem("Open", Icons.Filled.FolderOpen) { open() })
+            if (!faded) add(MenuItem("Cancel the rest", Icons.Filled.Close, Pal.RedInk) { YtImport.cancelJob(j) })
+            else add(MenuItem("Remove from this list", Icons.Filled.Close) { YtImport.removeJob(j) })
+        },
+    )
     StripeRow(
         if (faded) (if (failed > 0) Pal.Red else Pal.Line) else Pal.Red,
         j.collection.title.ifBlank { j.folder },
-        (if (faded) "${j.ids.size - failed} added" + (if (failed > 0) " · $failed failed" else "") else "$d of ${j.ids.size}") + " · ${j.folder}",
-        onClick = { YtImport.skip.clear(); YtImport.folderName = j.folder; YtImport.view = j.collection },
+        (if (faded) "$added added" + (if (failed > 0) " · $failed failed" else "") else "$d of ${j.ids.size}") + " · ${j.folder}",
+        onClick = { open() },
+        onLongClick = { menu = true },
         tint = if (faded) Pal.Card else Pal.White,
         leading = { if (j.collection.cover.isNotBlank()) NetThumb(j.collection.cover, 48.dp) },
+        trailing = { if (!faded) IconBtn(Icons.Filled.Close, "Cancel ${j.collection.title}") { YtImport.cancelJob(j) } },
     )
 }
 
 @Composable
-private fun EntryRow(e: YtEntry, editable: Boolean) {
+private fun EntryRow(e: YtEntry, c: YtCollection, editable: Boolean) {
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val st = YtImport.state[e.id]
     val on = YtImport.skip[e.id] != true
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) ConfirmDialog(
+        "Delete ${e.title} from your phone?", "It's removed from your music folder and can be downloaded again.", "Delete",
+        onDismiss = { confirmDelete = false },
+    ) { YtImport.deleteDownload(ctx, e.id) }
+    if (menu) ActionMenu(
+        e.title, e.artist, onDismiss = { menu = false },
+        items = buildList {
+            when (st) {
+                ItemState.Queued, ItemState.Downloading -> add(MenuItem("Cancel this download", Icons.Filled.Close, Pal.RedInk) { YtImport.cancel(e.id) })
+                ItemState.Done -> add(MenuItem("Delete this download", Icons.Filled.Delete, Pal.RedInk) { confirmDelete = true })
+                ItemState.Had -> add(MenuItem("Download it again", Icons.Filled.Download) { YtImport.forget(ctx, e.id) })
+                ItemState.Failed, null -> add(MenuItem("Download just this song", Icons.Filled.Download) { YtImport.downloadEntry(ctx, c, e) })
+            }
+            add(MenuItem("Search this song", Icons.Filled.Search) { YtImport.searchFor(ctx, listOf(e.artist, e.title).filter { it.isNotBlank() }.joinToString(" "), "songs") })
+            if (e.artist.isNotBlank()) add(MenuItem("More by ${e.artist}", Icons.Filled.Search) { YtImport.searchFor(ctx, e.artist) })
+            add(MenuItem("Copy link", Icons.Filled.ContentCopy) {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://music.youtube.com/watch?v=${e.id}"))
+            })
+        },
+    )
     val sub = when (st) {
         ItemState.Queued -> "Waiting"
         ItemState.Downloading -> "Downloading ${((YtImport.progress[e.id] ?: 0f) * 100).toInt()}%"
@@ -358,6 +416,7 @@ private fun EntryRow(e: YtEntry, editable: Boolean) {
         },
         e.title, sub,
         onClick = { if (editable && st == null) YtImport.skip[e.id] = on },
+        onLongClick = { menu = true },
         leading = {
             val (icon, tint) = when (st) {
                 ItemState.Done, ItemState.Had -> Icons.Filled.CheckCircle to Pal.Green
@@ -368,63 +427,31 @@ private fun EntryRow(e: YtEntry, editable: Boolean) {
             }
             Icon(icon, null, Modifier.size(28.dp), tint = tint)
         },
+        // Cancel on the spot while it's waiting or downloading.
+        trailing = if (st == ItemState.Queued || st == ItemState.Downloading) {
+            { IconBtn(Icons.Filled.Close, "Cancel ${e.title}") { YtImport.cancel(e.id) } }
+        } else null,
     )
 }
 
-/** Long-press menu on a song: look up its album or artist on YouTube Music, or fix its credits. */
+/** Long-press menu on a search result. */
 @Composable
-fun SongMenu(t: Track, c: androidx.media3.session.MediaController?, onDismiss: () -> Unit, onFixCredits: (() -> Unit)?) {
+private fun HitMenu(h: YtHit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Pal.White)
-                .padding(16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Thumb(t, 56.dp)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Cond(t.title, 20.sp, color = Pal.Ink, maxLines = 2)
-                    Body(t.shownArtist, 15.sp, maxLines = 1)
-                }
+    val clipboard = LocalClipboardManager.current
+    ActionMenu(
+        h.title, h.sub, onDismiss = onDismiss, leading = { NetThumb(h.thumb, 56.dp) },
+        items = buildList {
+            add(MenuItem(if (h.isSong) "Open" else "Open and pick songs", Icons.Filled.FolderOpen) { YtImport.openHit(ctx, h) })
+            add(MenuItem(if (h.isSong) "Download" else "Download all", Icons.Filled.Download, Pal.RedInk) { YtImport.downloadHit(ctx, h) })
+            if (h.sub.isNotBlank()) {
+                add(MenuItem("Albums by ${h.sub}", Icons.Filled.Search) { YtImport.searchFor(ctx, h.sub, "albums") })
+                add(MenuItem("Songs by ${h.sub}", Icons.Filled.Search) { YtImport.searchFor(ctx, h.sub, "songs") })
             }
-            Spacer(Modifier.height(14.dp))
-            if (c != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton({ QueueOps.playNext(c, t); onDismiss() }, Modifier.weight(1f), bg = Pal.GreenTint, fg = Pal.GreenInk, border = Pal.Green) {
-                        Cond("Play next", 18.sp)
-                    }
-                    DButton({ QueueOps.addToQueue(c, t); onDismiss() }, Modifier.weight(1f)) { Cond("Add to queue", 18.sp) }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            val artist = if (Library.needsCredits(t)) "" else t.shownArtist
-            if (t.album.isNotBlank()) {
-                DButton({ YtImport.goToAlbum(ctx, artist, t.album); onDismiss() }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) {
-                    Cond("Go to album · ${t.album}", 18.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-            } else if (artist.isNotBlank()) {
-                DButton({ YtImport.searchFor(ctx, "$artist ${t.title}"); onDismiss() }, Modifier.fillMaxWidth()) {
-                    Cond("Find its album on YouTube Music", 18.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            if (artist.isNotBlank()) {
-                DButton({ YtImport.searchFor(ctx, artist); onDismiss() }, Modifier.fillMaxWidth()) {
-                    Cond("More albums by $artist", 18.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            DButton({ YtImport.searchFor(ctx, t.title, "songs"); onDismiss() }, Modifier.fillMaxWidth()) {
-                Cond("Search this song", 18.sp)
-            }
-            if (onFixCredits != null) {
-                Spacer(Modifier.height(8.dp))
-                DButton({ onDismiss(); onFixCredits() }, Modifier.fillMaxWidth()) { Cond("Fix credits", 18.sp) }
-            }
-        }
-    }
+            add(MenuItem("Copy link", Icons.Filled.ContentCopy) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(h.url)) })
+            add(MenuItem("Open in YouTube Music", Icons.Filled.SmartDisplay) {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            })
+        },
+    )
 }

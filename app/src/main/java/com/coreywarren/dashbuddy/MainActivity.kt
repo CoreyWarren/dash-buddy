@@ -212,29 +212,40 @@ fun App(c: MediaController?) {
     LaunchedEffect(YtImport.open) {
         if (YtImport.open) { tab = Tab.Get; YtImport.open = false }
     }
+    // "Go to album", "Go to artist" and the like switch to the Library.
+    LaunchedEffect(LibNav.go) {
+        if (LibNav.go) { tab = Tab.Library; LibNav.go = false }
+    }
 }
 
 @Composable
 fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Pal.Card)
-            .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) }
-            .clickable(onClick = onOpen)
-            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Cond(s.title.ifBlank { "Playing" }, 19.sp, color = Pal.Ink)
-            Body(s.artist, 14.sp, maxLines = 1)
+    Column(Modifier.fillMaxWidth().background(Pal.Card).clickable(onClick = onOpen)) {
+        // Song progress along the top edge.
+        Box(
+            Modifier.fillMaxWidth().height(4.dp).background(Pal.Line).drawBehind {
+                val f = if (s.duration > 0) (s.position.toFloat() / s.duration).coerceIn(0f, 1f) else 0f
+                drawRect(Pal.Ink, size = Size(size.width * f, size.height))
+            }
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Cond(s.title.ifBlank { "Playing" }, 19.sp, color = Pal.Ink)
+                Row {
+                    Body(s.artist, 14.sp, Modifier.weight(1f, fill = false), maxLines = 1)
+                    Body("  " + fmt(s.position) + " / " + fmt(s.duration), 14.sp, maxLines = 1)
+                }
+            }
+            DButton(
+                onClick = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
+                bg = Pal.Ink, fg = Pal.White, border = Pal.Ink,
+                desc = if (s.playing) "Pause" else "Play",
+                modifier = Modifier.size(width = 72.dp, height = 56.dp),
+            ) { Ic(if (s.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, 32.dp) }
         }
-        DButton(
-            onClick = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
-            bg = Pal.Ink, fg = Pal.White, border = Pal.Ink,
-            desc = if (s.playing) "Pause" else "Play",
-            modifier = Modifier.size(width = 72.dp, height = 56.dp),
-        ) { Ic(if (s.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, 32.dp) }
     }
 }
 
@@ -258,16 +269,16 @@ fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
 
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color = if (selected) Pal.Ink else Pal.Dim
+    // The selected tab is in full black; the others are faded. No coloured bar, so it can't be mistaken for song progress.
+    val color = if (selected) Pal.Ink else Pal.Faint
     Column(
         modifier
             .heightIn(min = 64.dp)
-            .drawBehind { if (selected) drawRect(Pal.Red, size = Size(size.width, 4.dp.toPx())) }
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(top = 8.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, Modifier.size(26.dp), tint = color)
+        Icon(icon, null, Modifier.size(if (selected) 28.dp else 26.dp), tint = color)
         Cond(label, 15.sp, color = color)
     }
 }
