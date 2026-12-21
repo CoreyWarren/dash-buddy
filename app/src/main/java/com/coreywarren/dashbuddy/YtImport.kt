@@ -105,6 +105,34 @@ object YtImport {
         }
     }
 
+    // yt-dlp needs a JavaScript engine for YouTube. We ship QuickJS as a native file.
+    @Volatile private var jsOk = true
+
+    private fun addJs(ctx: Context, req: YoutubeDLRequest) {
+        if (!jsOk) return
+        val qjs = File(ctx.applicationInfo.nativeLibraryDir, "libqjs.so")
+        if (qjs.exists()) req.addOption("--js-runtimes", "quickjs:${qjs.path}")
+        req.addOption("--remote-components", "ejs:github")
+    }
+
+    /** Runs yt-dlp; if this yt-dlp is too old for the JavaScript options, retries without them. */
+    private fun run(
+        ctx: Context,
+        build: () -> YoutubeDLRequest,
+        processId: String?,
+        cb: ((Float, Long, String) -> Unit)?,
+    ): com.yausername.youtubedl_android.YoutubeDLResponse {
+        val req = build().also { addJs(ctx, it) }
+        return try {
+            YoutubeDL.getInstance().execute(req, processId, false, cb)
+        } catch (e: Exception) {
+            if (jsOk && e.message.orEmpty().contains("no such option", true)) {
+                jsOk = false
+                YoutubeDL.getInstance().execute(build(), processId, false, cb)
+            } else throw e
+        }
+    }
+
     private fun watchUrl(id: String) =
         (if (music) "https://music.youtube.com/watch?v=" else "https://www.youtube.com/watch?v=") + id
 
@@ -136,12 +164,14 @@ object YtImport {
                 ensureReady(ctx)
                 ui { phase = YtPhase.Listing; message = "Finding songs…" }
                 val target = normalize(raw)
-                val req = YoutubeDLRequest(target)
-                req.addOption("--flat-playlist")
-                req.addOption("-J")
-                req.addOption("--no-warnings")
-                if (target.contains("list=RD")) req.addOption("--playlist-end", "50")
-                val out = YoutubeDL.getInstance().execute(req, null, false, null).out
+                val out = run(ctx, {
+                    YoutubeDLRequest(target).apply {
+                        addOption("--flat-playlist")
+                        addOption("-J")
+                        addOption("--no-warnings")
+                        if (target.contains("list=RD")) addOption("--playlist-end", "50")
+                    }
+                }, null, null).out
                 val o = JSONObject(out)
                 val arr = o.optJSONArray("entries")
                 val found = if (arr != null) {
@@ -228,18 +258,20 @@ object YtImport {
                     note(app)
                     val dir = File(tmpRoot, e.id).apply { mkdirs() }
                     try {
-                        val req = YoutubeDLRequest(watchUrl(e.id))
-                        req.addOption("-f", "bestaudio[ext=m4a]/bestaudio")
-                        req.addOption("-x")
-                        req.addOption("--audio-format", "m4a") // m4a is kept as is (no re-encoding)
-                        req.addOption("--embed-metadata")
-                        req.addOption("--embed-thumbnail")
-                        req.addOption("--convert-thumbnails", "jpg")
-                        req.addOption("--no-playlist")
-                        req.addOption("--no-mtime")
-                        req.addOption("--download-archive", archive.path)
-                        req.addOption("-o", dir.path + "/%(title).150B [%(id)s].%(ext)s")
-                        YoutubeDL.getInstance().execute(req, PROC, false) { p, _, _ ->
+                        run(app, {
+                            YoutubeDLRequest(watchUrl(e.id)).apply {
+                                addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                                addOption("-x")
+                                addOption("--audio-format", "m4a") // m4a is kept as is (no re-encoding)
+                                addOption("--embed-metadata")
+                                addOption("--embed-thumbnail")
+                                addOption("--convert-thumbnails", "jpg")
+                                addOption("--no-playlist")
+                                addOption("--no-mtime")
+                                addOption("--download-archive", archive.path)
+                                addOption("-o", dir.path + "/%(title).150B [%(id)s].%(ext)s")
+                            }
+                        }, PROC) { p, _, _ ->
                             songProgress = (p / 100f).coerceIn(0f, 1f)
                             note(app)
                         }

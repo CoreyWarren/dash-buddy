@@ -9,3 +9,4 @@ captures/
 *.jks
 *.keystore
 app/src/main/res/font/*.ttf
+app/src/main/jniLibs/
