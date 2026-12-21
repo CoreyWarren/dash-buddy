@@ -41,8 +41,30 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // Listening time: counted in 15-second steps. A play counts once you've listened 30 seconds
+    // (or half of a very short song).
+    private var listenedThisSong = 0L
+    private var playCounted = false
+    private var ticks = 0
+    private val statTick = object : Runnable {
+        override fun run() {
+            if (player.isPlaying) {
+                val id = player.currentMediaItem?.mediaId.orEmpty()
+                listenedThisSong += 15
+                val dur = player.duration
+                val needed = if (dur > 0) minOf(30L, dur / 2000) else 30L
+                val count = !playCounted && listenedThisSong >= needed
+                if (count) playCounted = true
+                Stats.add(id, 15, count)
+                if (++ticks % 4 == 0) Stats.saveIfDirty()
+            }
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        Stats.init(this)
         player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -59,6 +81,12 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A new song ends the loop; repeating the same song keeps it.
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) Hub.exitLoop()
+                listenedThisSong = 0L
+                playCounted = false
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) Stats.saveIfDirty()
             }
         })
 
@@ -86,6 +114,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         handler.post(loopWatch)
+        handler.postDelayed(statTick, 15_000L)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -97,6 +126,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(loopWatch)
+        handler.removeCallbacks(statTick)
+        Stats.saveIfDirty()
         Hub.cancelCount()
         session?.run {
             player.release()

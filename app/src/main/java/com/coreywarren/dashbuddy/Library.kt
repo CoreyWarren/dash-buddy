@@ -80,7 +80,14 @@ data class Album(val key: String, val title: String, val artist: String, val yea
 object Library {
     var treeUri by mutableStateOf<Uri?>(null)
         private set
+    /** Songs with your own credits applied. */
     var tracks by mutableStateOf<List<Track>>(emptyList())
+        private set
+    /** Songs exactly as read from the files. */
+    var rawTracks by mutableStateOf<List<Track>>(emptyList())
+        private set
+    /** Suggested names you chose to hide. */
+    var ignoredNames by mutableStateOf<Set<String>>(emptySet())
         private set
     var scanning by mutableStateOf(false)
         private set
@@ -111,9 +118,11 @@ object Library {
         addMode = runCatching { AddMode.valueOf(p.getString("addMode", "Copy")!!) }.getOrDefault(AddMode.Copy)
         linkedFiles = readList(p.getString("linkedFiles", null))
         linkedTrees = readList(p.getString("linkedTrees", null))
+        ignoredNames = readList(p.getString("ignoredNames", null)).toSet()
         if (f.exists()) runCatching {
             val arr = JSONArray(f.readText())
-            tracks = (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+            rawTracks = (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+            refreshCredits()
             status = "${tracks.size} tracks"
         }
     }
@@ -141,6 +150,32 @@ object Library {
             .apply()
     }
 
+    fun refreshCredits() {
+        tracks = rawTracks.map { t ->
+            val c = Credits.get(t.uri) ?: return@map t
+            t.copy(
+                title = c.title.ifBlank { t.title },
+                artist = c.artist,
+                album = c.album,
+                albumArtist = if (c.artist.isNotBlank()) "" else t.albumArtist,
+            )
+        }
+    }
+
+    fun needsCredits(t: Track) = t.artist.isBlank() && t.albumArtist.isBlank()
+
+    fun rawOf(uri: String): Track? = rawTracks.firstOrNull { it.uri == uri }
+
+    fun ignoreName(ctx: Context, name: String) {
+        ignoredNames = ignoredNames + name.lowercase()
+        ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit()
+            .putString("ignoredNames", JSONArray(ignoredNames.toList()).toString()).apply()
+    }
+
+    /** Artist names already in the library, used to recognise them in messy titles. */
+    fun knownArtists(): List<String> =
+        tracks.map { it.groupArtist }.filter { it != "Unknown artist" }.distinct()
+
     fun setAddMode(ctx: Context, m: AddMode) {
         addMode = m
         ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit().putString("addMode", m.name).apply()
@@ -160,7 +195,7 @@ object Library {
         scanning = true
         status = if (tracks.isEmpty()) "Reading your music folder…" else "${tracks.size} tracks · checking for changes…"
         try {
-            val old = tracks.associateBy { it.uri }
+            val old = rawTracks.associateBy { it.uri }
             val result = withContext(Dispatchers.IO) {
                 val raws = ArrayList<Raw>()
                 walk(ctx, tree, DocumentsContract.getTreeDocumentId(tree), raws, 0)
@@ -174,7 +209,8 @@ object Library {
                     if (o != null && o.modified == r.modified && o.size == r.size) o else read(ctx, r)
                 }
             }
-            tracks = result
+            rawTracks = result
+            refreshCredits()
             lastScan = SystemClock.elapsedRealtime()
             status = "${result.size} tracks"
             withContext(Dispatchers.IO) {

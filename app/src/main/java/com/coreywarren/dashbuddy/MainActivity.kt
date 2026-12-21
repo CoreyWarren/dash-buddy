@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
         )
         Hub.load(this)
         LoopStore.init(this)
+        Stats.init(this)
+        Credits.init(this)
         Library.init(this)
         setContent { DashTheme { App(controller) } }
     }

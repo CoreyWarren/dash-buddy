@@ -14,12 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DriveFolderUpload
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
@@ -64,17 +70,48 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         if (uri != null) scope.launch { Library.importFolder(ctx, uri, Library.addMode) }
     }
 
-    var section by rememberSaveable { mutableStateOf("albums") }
+    var section by rememberSaveable { mutableStateOf("songs") }
+    var sort by rememberSaveable { mutableStateOf("az") }
+    var needsOnly by rememberSaveable { mutableStateOf(false) }
+    var editUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
 
     val tracks = Library.tracks
     val albums = remember(tracks) { Library.albumsOf(tracks) }
     val artists = remember(tracks) { Library.artistsOf(tracks) }
-    val songs = remember(tracks) { tracks.sortedBy { it.title.lowercase() } }
+    val songs = remember(tracks, sort, needsOnly) {
+        val base = if (needsOnly) tracks.filter { Library.needsCredits(it) } else tracks
+        when (sort) {
+            "played" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.secs ?: 0L }.thenBy { it.title.lowercase() })
+            "added" -> base.sortedByDescending { it.modified }
+            "recent" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.last ?: 0L }.thenBy { it.title.lowercase() })
+            else -> base.sortedBy { it.title.lowercase() }
+        }
+    }
+    val needCount = remember(tracks) { tracks.count { Library.needsCredits(it) } }
+    val rawTitles = remember(Library.rawTracks) { Library.rawTracks.associate { it.uri to it.title } }
+    val suggestions = remember(tracks, Library.ignoredNames) { Smart.suggestions(tracks, rawTitles, Library.ignoredNames) }
 
-    BackHandler(enabled = openAlbum != null || openArtist != null) {
-        if (openAlbum != null) openAlbum = null else openArtist = null
+    BackHandler(enabled = openAlbum != null || openArtist != null || openName != null) {
+        when {
+            openName != null -> openName = null
+            openAlbum != null -> openAlbum = null
+            else -> openArtist = null
+        }
+    }
+
+    // The credits editor takes over the screen while it's open.
+    val editing = editUri?.let { Library.rawOf(it) }
+    if (editing != null) {
+        val queue = songs.filter { Library.needsCredits(it) && it.uri != editing.uri }
+        CreditsEditor(
+            editing, hasNext = queue.isNotEmpty(),
+            onClose = { editUri = null },
+            onSaved = { next -> editUri = if (next) queue.firstOrNull()?.uri else null },
+        )
+        return
     }
 
     val inDetail = openAlbum != null || openArtist != null
@@ -145,9 +182,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTab("Songs", section == "songs", Pal.Ink, Pal.Card, Pal.Ink, Modifier.weight(1f)) { section = "songs" }
                         SectionTab("Albums", section == "albums", Pal.Blue, Pal.BlueTint, Pal.BlueInk, Modifier.weight(1f)) { section = "albums" }
                         SectionTab("Artists", section == "artists", Pal.Green, Pal.GreenTint, Pal.GreenInk, Modifier.weight(1f)) { section = "artists" }
-                        SectionTab("Songs", section == "songs", Pal.Ink, Pal.Card, Pal.Ink, Modifier.weight(1f)) { section = "songs" }
                     }
                     Body(
                         Library.folderName().let { if (it.isNotBlank()) "$it · " else "" } + Library.status,
@@ -170,10 +207,34 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             "artists" -> items(artists, key = { it.first }) { (name, list) ->
                                 StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name })
                             }
-                            else -> itemsIndexed(songs, key = { _, t -> t.uri }) { i, t ->
-                                StripeRow(Pal.Border, t.title, "${t.shownArtist} · ${t.shownAlbum}", {
-                                    Library.play(c, songs, i); onOpenNow()
-                                })
+                            else -> {
+                                item {
+                                    SongsTools(
+                                        sort = sort, onSort = { sort = it },
+                                        needsOnly = needsOnly, needCount = needCount, onNeeds = { needsOnly = !needsOnly },
+                                        onFixNext = { songs.firstOrNull { Library.needsCredits(it) }?.uri?.let { editUri = it } },
+                                        suggestions = suggestions, openName = openName, onOpenName = { openName = if (openName == it) null else it },
+                                        onIgnore = { Library.ignoreName(ctx, it); openName = null },
+                                        onPlayGroup = { uris -> val l = tracks.filter { it.uri in uris }; Library.play(c, l, 0); onOpenNow() },
+                                    )
+                                }
+                                itemsIndexed(songs, key = { _, t -> t.uri }) { i, t ->
+                                    val st = Stats.get(t.uri)
+                                    val sub = buildString {
+                                        if (sort == "played" && st != null && st.secs > 0) {
+                                            append(if (st.plays == 1) "1 play" else "${st.plays} plays")
+                                            append(" · ${minutesText(st.secs)} · ")
+                                        }
+                                        append(if (Library.needsCredits(t)) "No artist yet" else t.shownArtist)
+                                        if (t.album.isNotBlank()) append(" · ${t.album}")
+                                    }
+                                    StripeRow(
+                                        if (Library.needsCredits(t)) Pal.Amber else Pal.Border, t.title, sub,
+                                        onClick = { Library.play(c, songs, i); onOpenNow() },
+                                        onLongClick = { editUri = t.uri },
+                                        trailing = { IconBtn(Icons.Filled.Edit, "Fix credits for ${t.title}", 22.dp) { editUri = t.uri } },
+                                    )
+                                }
                             }
                         }
                         item { Spacer(Modifier.height(16.dp)) }
@@ -264,5 +325,122 @@ private fun AddMusicPanel(onSongs: () -> Unit, onFolder: () -> Unit, onClose: ((
         if (Library.importStatus.isNotBlank()) {
             Body(Library.importStatus, 15.sp, Modifier.padding(top = 10.dp), color = Pal.Ink)
         }
+    }
+}
+
+private fun minutesText(secs: Long): String = when {
+    secs < 60 -> "under a minute"
+    secs < 3600 -> "${secs / 60} min"
+    else -> "${secs / 3600} h ${(secs % 3600) / 60} min"
+}
+
+/** Sorting, the "needs credits" filter, and names noticed in titles. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SongsTools(
+    sort: String,
+    onSort: (String) -> Unit,
+    needsOnly: Boolean,
+    needCount: Int,
+    onNeeds: () -> Unit,
+    onFixNext: () -> Unit,
+    suggestions: List<Suggestion>,
+    openName: String?,
+    onOpenName: (String) -> Unit,
+    onIgnore: (String) -> Unit,
+    onPlayGroup: (List<String>) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("az" to "A–Z", "played" to "Most played", "recent" to "Last played", "added" to "Newest").forEach { (k, label) ->
+                Chip(label, sort == k) { onSort(k) }
+            }
+        }
+        if (needCount > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(
+                    onNeeds, Modifier.weight(1f),
+                    bg = if (needsOnly) Pal.Amber else Pal.White, fg = if (needsOnly) Pal.White else Pal.Ink,
+                    border = Pal.Amber, minHeight = 48.dp,
+                ) { Cond("No artist yet: $needCount", 17.sp) }
+                DButton(onFixNext, Modifier.weight(1f), minHeight = 48.dp) {
+                    Ic(Icons.Filled.Edit, 20.dp); Cond("Fix the next one", 17.sp)
+                }
+            }
+        }
+        if (suggestions.isNotEmpty()) {
+            SectionLabel("Names Dash Buddy noticed in your titles")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { sg ->
+                    val open = openName == sg.name
+                    DButton(
+                        { onOpenName(sg.name) },
+                        bg = if (open) Pal.Violet else Pal.White, fg = if (open) Pal.White else Pal.VioletInk,
+                        border = Pal.Violet, minHeight = 44.dp,
+                    ) { Cond("${sg.name} · ${sg.uris.size}", 17.sp) }
+                }
+            }
+            val sg = suggestions.firstOrNull { it.name == openName }
+            if (sg != null) {
+                Spacer(Modifier.height(10.dp))
+                SuggestionPanel(sg, onIgnore = { onIgnore(sg.name) }, onPlay = { onPlayGroup(sg.uris) })
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> Unit) {
+    val byUri = Library.tracks.associateBy { it.uri }
+    val songs = sg.uris.mapNotNull { byUri[it] }
+    var done by remember(sg.name) { mutableStateOf("") }
+    Panel(Pal.Violet) {
+        Cond("“${sg.name}” is in ${songs.size} song titles", 21.sp, color = Pal.VioletInk, maxLines = 2)
+        Body(
+            (if (sg.played > 0) "You've played ${sg.played} of them. " else "") +
+                "It might be an artist, an album, a game or a group. Pick what fits, or ignore it.",
+            14.sp, Modifier.padding(vertical = 6.dp),
+        )
+        songs.take(5).forEach { Body("• ${it.title}", 14.sp, maxLines = 1, color = Pal.Ink) }
+        if (songs.size > 5) Body("and ${songs.size - 5} more", 14.sp)
+        Spacer(Modifier.height(10.dp))
+        val without = songs.filter { Library.needsCredits(it) }
+        if (without.isNotEmpty()) {
+            DButton({
+                Credits.setMany(without.associate { t ->
+                    val raw = Library.rawOf(t.uri) ?: t
+                    val newTitle = Smart.removePhrase(t.title, sg.name).ifBlank { t.title }
+                    t.uri to Credit(newTitle, sg.name, raw.album)
+                })
+                Library.refreshCredits()
+                done = "Set ${sg.name} as the artist for ${without.size} songs."
+            }, Modifier.fillMaxWidth(), bg = Pal.Violet, fg = Pal.White, border = Pal.Violet) {
+                Cond("Artist for the ${without.size} without one", 18.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DButton({
+                Credits.setMany(songs.associate { t ->
+                    val artist = if (Library.needsCredits(t)) "" else t.shownArtist
+                    t.uri to Credit(t.title, artist, sg.name)
+                })
+                Library.refreshCredits()
+                done = "Set ${sg.name} as the album for ${songs.size} songs."
+            }, Modifier.weight(1f)) { Cond("Make it the album", 17.sp) }
+            DButton(onPlay, Modifier.weight(1f)) { Ic(Icons.Filled.PlayArrow, 22.dp); Cond("Play these", 17.sp) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Credits.canUndo() && done.isNotEmpty()) {
+                DButton({ Credits.undoLast(); Library.refreshCredits(); done = "Undone." }, Modifier.weight(1f), minHeight = 48.dp) {
+                    Cond("Undo", 17.sp)
+                }
+            }
+            DButton(onIgnore, Modifier.weight(1f), minHeight = 48.dp) { Cond("Not a name, ignore", 17.sp) }
+        }
+        if (done.isNotEmpty()) Body(done, 14.sp, Modifier.padding(top = 8.dp), color = Pal.Ink)
     }
 }
