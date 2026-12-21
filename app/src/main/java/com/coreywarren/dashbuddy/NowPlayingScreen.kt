@@ -124,7 +124,9 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         EmptyNowPlaying(onBack)
         return
     }
-    if (showQueue) {
+    // In landscape the queue is its own screen; in portrait it's the Up next sheet.
+    val landscapeNow = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    if (showQueue && landscapeNow) {
         QueueScreen(c, s, onClose = { showQueue = false })
         return
     }
@@ -518,18 +520,21 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                 left = { IconBtn(Icons.Filled.KeyboardArrowDown, "Back to library", 32.dp, onBack) },
                 right = { changeArt() },
             )
-            BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(pullDown)) {
-                // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
-                // About 350 dp is needed below the artwork for the title, seek bar and buttons.
-                val artSize = minOf(maxWidth - 32.dp, maxHeight - 366.dp).coerceAtLeast(160.dp)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(12.dp))
-                    Artwork(
-                        art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
-                        modifier = Modifier.size(artSize).align(Alignment.CenterHorizontally),
-                    )
-                    controls()
+            Box(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = SHEET_BAR).nestedScroll(pullDown)) {
+                    // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
+                    // About 350 dp is needed below the artwork for the title, seek bar and buttons.
+                    val artSize = minOf(maxWidth - 32.dp, maxHeight - 366.dp).coerceAtLeast(160.dp)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                        Spacer(Modifier.height(12.dp))
+                        Artwork(
+                            art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
+                            modifier = Modifier.size(artSize).align(Alignment.CenterHorizontally),
+                        )
+                        controls()
+                    }
                 }
+                QueueSheet(c, s, open = showQueue, onOpenChange = { showQueue = it })
             }
         }
     }

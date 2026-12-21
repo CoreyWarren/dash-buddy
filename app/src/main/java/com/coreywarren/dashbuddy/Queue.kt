@@ -1,5 +1,15 @@
 package com.coreywarren.dashbuddy
 
+import kotlinx.coroutines.launch
+
+import androidx.compose.material.icons.filled.QueueMusic
+
+import androidx.compose.foundation.layout.offset
+
+import androidx.compose.foundation.gestures.draggable
+
+import androidx.compose.foundation.clickable
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -149,7 +159,7 @@ object QueueOps {
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("DEPRECATION")
 @Composable
-fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit) {
+fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Boolean = false) {
     BackHandler(onBack = onClose)
     @Suppress("UNUSED_VARIABLE") val version = s.queueVersion // refreshes when the queue changes
     val cc = c
@@ -161,7 +171,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit) {
     var rowPx by remember { mutableFloatStateOf(1f) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Queue", left = { IconBtn(Icons.Filled.ArrowBack, "Back to Now playing", onClick = onClose) })
+        if (!inSheet) ScreenHeader("Queue", left = { IconBtn(Icons.Filled.ArrowBack, "Back to Now playing", onClick = onClose) })
         if (cc == null || n == 0) {
             Body("Nothing in the queue.", 16.sp, Modifier.padding(16.dp))
             return@Column
@@ -246,3 +256,78 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit) {
         }
     }
 }
+
+
+/**
+ * The Up next sheet at the bottom of Now Playing, like YouTube Music's:
+ * drag the bar up (or tap it) to see and rearrange the queue, drag it down (or press Back) to close.
+ */
+@Composable
+fun QueueSheet(c: MediaController?, s: PState, open: Boolean, onOpenChange: (Boolean) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val full = with(density) { maxHeight.toPx() }
+        val barPx = with(density) { SHEET_BAR.toPx() }
+        val closedY = full - barPx
+        val y = remember { androidx.compose.animation.core.Animatable(if (open) 0f else closedY) }
+        // Follow open/close from the Queue button, Back, or a finished drag.
+        androidx.compose.runtime.LaunchedEffect(open, closedY) { y.animateTo(if (open) 0f else closedY) }
+        fun settle(velocity: Float) {
+            val toOpen = when {
+                velocity < -800f -> true
+                velocity > 800f -> false
+                else -> y.value < closedY / 2
+            }
+            if (toOpen == open) scope.launch { y.animateTo(if (open) 0f else closedY) } else onOpenChange(toOpen)
+        }
+        val drag = Modifier.draggable(
+            orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+            state = androidx.compose.foundation.gestures.rememberDraggableState { d ->
+                scope.launch { y.snapTo((y.value + d).coerceIn(0f, closedY)) }
+            },
+            onDragStopped = { v -> settle(v) },
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .height(maxHeight)
+                .offset { androidx.compose.ui.unit.IntOffset(0, y.value.roundToInt()) }
+                .background(Pal.White)
+        ) {
+            // The bar: always visible at the bottom when closed.
+            @Suppress("UNUSED_VARIABLE") val v = s.queueVersion
+            val cc = c
+            val nextIdx = (cc?.currentMediaItemIndex ?: 0) + 1
+            val next = if (cc != null && nextIdx < cc.mediaItemCount) cc.getMediaItemAt(nextIdx).mediaMetadata.title?.toString() else null
+            val left = if (cc != null) (cc.mediaItemCount - nextIdx).coerceAtLeast(0) else 0
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .height(SHEET_BAR)
+                    .background(Pal.Card)
+                    .then(drag)
+                    .clickable { onOpenChange(!open) }
+            ) {
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Line))
+                Box(Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally).size(width = 44.dp, height = 5.dp).background(Pal.Border, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
+                Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = Pal.Ink)
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                    Cond(if (open) "Queue" else "Up next", 19.sp, color = Pal.Ink)
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                    Body(
+                        if (open) "$left to go" else next ?: "Nothing after this song",
+                        15.sp, Modifier.weight(1f), maxLines = 1,
+                    )
+                    Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, Modifier.size(28.dp), tint = Pal.Dim)
+                }
+            }
+            if (open || y.value < closedY - 1f) {
+                QueueScreen(c, s, onClose = { onOpenChange(false) }, inSheet = true)
+            }
+        }
+    }
+}
+
+val SHEET_BAR = 60.dp
