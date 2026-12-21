@@ -752,9 +752,15 @@ private fun ThemeSettings() {
                 Chip("Seek bar", Hub.themeSeek) { Hub.themeSeek = !Hub.themeSeek; save() }
             }
 
-            SectionLabel("Strength", Modifier.padding(top = 10.dp))
+            SectionLabel("Play button strength", Modifier.padding(top = 10.dp))
+            Body("200% shows the cover's own colours; above that leans towards white.", 14.sp)
+            Spacer(Modifier.height(4.dp))
+            Stepper("${Hub.playStrength}%", onMinus = { Hub.playStrength = (Hub.playStrength - 25).coerceAtLeast(25); save() },
+                onPlus = { Hub.playStrength = (Hub.playStrength + 25).coerceAtMost(300); save() })
+
+            SectionLabel("Other buttons strength", Modifier.padding(top = 10.dp))
             Stepper("${Hub.themeStrength}%", onMinus = { Hub.themeStrength = (Hub.themeStrength - 25).coerceAtLeast(25); save() },
-                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(200); save() })
+                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(300); save() })
 
             SectionLabel("Movement", Modifier.padding(top = 10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

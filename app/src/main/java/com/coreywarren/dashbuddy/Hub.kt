@@ -46,6 +46,8 @@ object Hub {
     var themeSeek by mutableStateOf(true)
     /** Colour strength in percent (25 to 200). */
     var themeStrength by mutableIntStateOf(100)
+    /** The Play button's own colour strength, in percent (25 to 300). */
+    var playStrength by mutableIntStateOf(150)
     /** Gradient drift: 0 off, 1 slow, 2 normal, 3 fast. */
     var themeSpeed by mutableIntStateOf(2)
     /** Show the cover's opposite colours while a button is held down. */
@@ -118,6 +120,7 @@ object Hub {
         themeButtons = p.getBoolean("themeButtons", true)
         themeSeek = p.getBoolean("themeSeek", true)
         themeStrength = p.getInt("themeStrength", 100)
+        playStrength = p.getInt("playStrength", 150)
         themeSpeed = p.getInt("themeSpeed", 2)
         themeInvertPress = p.getBoolean("themeInvertPress", true)
         playShadow = p.getBoolean("playShadow", true)
@@ -136,6 +139,7 @@ object Hub {
             .putBoolean("themeButtons", themeButtons)
             .putBoolean("themeSeek", themeSeek)
             .putInt("themeStrength", themeStrength)
+            .putInt("playStrength", playStrength)
             .putInt("themeSpeed", themeSpeed)
             .putBoolean("themeInvertPress", themeInvertPress)
             .putBoolean("playShadow", playShadow)

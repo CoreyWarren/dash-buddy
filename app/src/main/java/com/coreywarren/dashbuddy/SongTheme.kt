@@ -225,10 +225,21 @@ class SongTheme(
 
     private fun base(invert: Boolean) = listOf(a.value, b.value, c.value).map { if (invert) it.inverted() else it }
 
-    /** Filled buttons (white symbol with a shadow on top): vivid, only darkened if very light. */
+    /**
+     * The Play button's colours, by its own strength setting (the shadow under the symbol keeps it readable):
+     * - up to 100%: from black towards the cover colours, darkened a little;
+     * - 100% to 200%: less and less darkening, until the cover's own colours show untouched;
+     * - 200% to 300%: brighter still, leaning towards white.
+     */
     fun fill(invert: Boolean = false): List<Color> {
-        val k = strength()
-        return base(invert).map { lerp(Pal.Ink, it.atMost(0.45f), k.coerceIn(0f, 1f)) }
+        val k = (Hub.playStrength / 100f) * (1f + (Hub.themeLoudBoost / 100f) * loud.value)
+        return base(invert).map { col ->
+            when {
+                k <= 1f -> lerp(Pal.Ink, col.atMost(0.45f), k.coerceAtLeast(0f))
+                k <= 2f -> col.atMost(0.45f + (k - 1f) * 0.55f)
+                else -> lerp(col, Color.White, ((k - 2f) * 0.45f).coerceAtMost(0.6f))
+            }
+        }
     }
 
     /** Outlines and lines on white: only very light colours are darkened, so they stay visible. */

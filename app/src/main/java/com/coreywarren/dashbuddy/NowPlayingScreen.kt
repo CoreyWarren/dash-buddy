@@ -746,7 +746,7 @@ private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size
             androidx.compose.material3.Icon(
                 icon, null,
                 Modifier.size(size).offset(x = 1.5.dp, y = 3.dp).blur(4.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-                tint = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+                tint = androidx.compose.ui.graphics.Color.Black.copy(alpha = if (Hub.playStrength > 200) 0.75f else 0.55f),
             )
         }
         Ic(icon, size)
