@@ -250,7 +250,7 @@ object YtImport {
             }
             if (current()) ui {
                 hitEntries.clear(); hitEntries.putAll(ids)
-                hits.clear(); hits.addAll(found)
+                hits.clear(); hits.addAll(found.distinctBy { it.url })
                 if (found.isEmpty()) say("Nothing found.")
                 else if (autoOpen != null) {
                     val want = norm(autoOpen)

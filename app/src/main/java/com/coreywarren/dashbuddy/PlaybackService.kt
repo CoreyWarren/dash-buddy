@@ -88,6 +88,18 @@ class PlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) Stats.saveIfDirty()
             }
+
+            // Keep the last playback error, shown in Settings, so it can be traced.
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                runCatching {
+                    java.io.File(filesDir, "crash.txt").writeText(
+                        java.util.Date().toString() + " · playback error · Dash Buddy " +
+                            runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() +
+                            "\nSong: " + player.currentMediaItem?.mediaId.orEmpty() + "\n" +
+                            android.util.Log.getStackTraceString(error)
+                    )
+                }
+            }
         })
 
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java)
@@ -104,9 +116,15 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
+                    val byUri = if (mediaItems.any { it.mediaMetadata.title == null }) Library.tracks.associateBy { it.uri } else emptyMap()
                     val resolved = mediaItems.map { item ->
-                        if (item.localConfiguration != null) item
-                        else item.buildUpon().setUri(Uri.parse(item.mediaId)).build()
+                        // Songs that arrive without their details get them back from the library.
+                        val known = if (item.mediaMetadata.title == null) byUri[item.mediaId] else null
+                        when {
+                            known != null -> known.toItem()
+                            item.localConfiguration != null -> item
+                            else -> item.buildUpon().setUri(Uri.parse(item.mediaId)).build()
+                        }
                     }.toMutableList()
                     return Futures.immediateFuture(resolved)
                 }

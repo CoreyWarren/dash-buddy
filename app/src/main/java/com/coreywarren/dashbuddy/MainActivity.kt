@@ -105,7 +105,20 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val f = MediaController.Builder(this, token).buildAsync()
+        // If the player service goes away (killed in the background, say), connect again
+        // instead of keeping a dead connection where Play does nothing.
+        val f = MediaController.Builder(this, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) {
+                    if (this@MainActivity.controller === controller) {
+                        this@MainActivity.controller = null
+                        future?.let { MediaController.releaseFuture(it) }
+                        future = null
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) onStart()
+                    }
+                }
+            })
+            .buildAsync()
         future = f
         f.addListener({ controller = runCatching { f.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
     }
@@ -134,6 +147,8 @@ class PState {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     /** Goes up whenever the player reports a change, so the queue screen refreshes. */
     var queueVersion by mutableIntStateOf(0)
+    /** Why the current song won't play, if it won't. */
+    var error by mutableStateOf("")
 
     /** Artwork you add is saved per album, or per track when the album is unknown. */
     val artKey: String
@@ -162,6 +177,10 @@ fun rememberPState(c: MediaController?): PState {
                 s.shuffle = QueueOps.shuffled
                 s.repeat = c.repeatMode
                 s.queueVersion++
+                s.error = c.playerError?.let { e ->
+                    val cause = generateSequence(e as Throwable) { it.cause }.last()
+                    "Can't play this song: " + (cause.message ?: e.errorCodeName)
+                }.orEmpty()
             }
             sync()
             val l = object : Player.Listener {
@@ -245,7 +264,16 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
                 }
             }
             DButton(
-                onClick = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
+                onClick = {
+                    c?.let {
+                        if (it.isPlaying) it.pause()
+                        else {
+                            if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                            if (it.playbackState == Player.STATE_ENDED) it.seekTo(0)
+                            it.play()
+                        }
+                    }
+                },
                 bg = Pal.Ink, fg = Pal.White, border = Pal.Ink,
                 desc = if (s.playing) "Pause" else "Play",
                 modifier = Modifier.size(width = 72.dp, height = 56.dp),

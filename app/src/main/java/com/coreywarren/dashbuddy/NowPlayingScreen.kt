@@ -163,6 +163,11 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
 
     fun playPause() {
         val cc = c ?: return
+        // After an error or at the end, the player has to be woken up before it will play again.
+        if (!cc.isPlaying) {
+            if (cc.playbackState == Player.STATE_IDLE) cc.prepare()
+            if (cc.playbackState == Player.STATE_ENDED) cc.seekTo(0)
+        }
         if (cc.isPlaying || Hub.counting) {
             Hub.cancelCount(); cc.pause()
         } else if (Hub.mode == LoopMode.Loop && Hub.ciN > 0) {
@@ -271,6 +276,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         }
         // Messages appear only when there's something to say, so the buttons stay put.
         if (say.isNotBlank()) Body(say, 14.sp, Modifier.padding(top = 2.dp), maxLines = 2)
+        if (s.error.isNotBlank()) Body(s.error, 14.sp, Modifier.padding(top = 2.dp), color = Pal.RedInk, maxLines = 3)
         Spacer(Modifier.height(8.dp))
 
         // Previous, play, next
