@@ -67,6 +67,12 @@ object LibNav {
 
     fun showAlbum(key: String) { playlist = null; album = key; go = true }
     fun showArtist(name: String) { playlist = null; album = null; artist = name; go = true }
+    /** A song to scroll to and highlight in the Songs list. */
+    var focusSong by mutableStateOf<String?>(null)
+    /** Set to switch to Now Playing. */
+    var goNow by mutableStateOf(false)
+
+    fun showSong(uri: String) { album = null; artist = null; playlist = null; section = "songs"; focusSong = uri; go = true }
     fun showPlaylist(id: String) { album = null; artist = null; section = "playlists"; playlist = id; go = true }
 }
 

@@ -262,7 +262,22 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                     }
                     val emptyLib = tracks.isEmpty() && !Library.scanning
                     views.SaveableStateProvider("list:$section") {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    // Jump to a song (from a finished download, for example) and highlight it briefly.
+                    val focus = LibNav.focusSong
+                    LaunchedEffect(focus, songs, section) {
+                        if (focus == null || section != "songs") return@LaunchedEffect
+                        val idx = songs.indexOfFirst { it.uri == focus }
+                        if (idx < 0) {
+                            if (needsOnly) needsOnly = false
+                            return@LaunchedEffect
+                        }
+                        val before = 1 + (if (showAdd || emptyLib) 1 else 0) + (if (needCount > 0 || suggestions.isNotEmpty()) 1 else 0)
+                        listState.animateScrollToItem((before + idx - 1).coerceAtLeast(0))
+                        kotlinx.coroutines.delay(3000)
+                        if (LibNav.focusSong == focus) LibNav.focusSong = null
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         item {
                             Spacer(Modifier.height(10.dp))
                             // Sorting for whichever list is showing.
@@ -353,7 +368,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                         if (t.album.isNotBlank()) append(" · ${t.album}")
                                     }
                                     StripeRow(
-                                        if (Library.needsCredits(t)) Pal.Amber else Pal.Border, t.title, sub,
+                                        if (focus == t.uri) Pal.Blue else if (Library.needsCredits(t)) Pal.Amber else Pal.Border, t.title, sub,
+                                        tint = if (focus == t.uri) Pal.BlueTint else Pal.White,
                                         onClick = { Library.play(c, songs, i); onOpenNow() },
                                         onLongClick = { menuUri = t.uri },
                                         leading = { Thumb(t) },

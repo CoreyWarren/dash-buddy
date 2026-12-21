@@ -200,7 +200,7 @@ fun App(c: MediaController?) {
                 when (tab) {
                     Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
                     Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
-                    Tab.Get -> GetMusicScreen()
+                    Tab.Get -> GetMusicScreen(c)
                 }
             }
         }
@@ -215,6 +215,9 @@ fun App(c: MediaController?) {
     // "Go to album", "Go to artist" and the like switch to the Library.
     LaunchedEffect(LibNav.go) {
         if (LibNav.go) { tab = Tab.Library; LibNav.go = false }
+    }
+    LaunchedEffect(LibNav.goNow) {
+        if (LibNav.goNow) { tab = Tab.Now; LibNav.goNow = false }
     }
 }
 

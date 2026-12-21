@@ -486,6 +486,20 @@ object YtImport {
     fun savedUri(id: String): Uri? = savedAt[id]
         ?: Library.rawTracks.firstOrNull { it.name.contains("[$id]") }?.uri?.let(Uri::parse)
 
+    /** The song in your library that a download became, or null if the library hasn't picked it up yet. */
+    fun libraryTrack(id: String): Track? {
+        val tracks = Library.tracks
+        savedAt[id]?.toString()?.let { u -> tracks.firstOrNull { it.uri == u }?.let { return it } }
+        return tracks.firstOrNull { it.name.contains("[$id]") }
+    }
+
+    /** Rescans so a just-finished download shows up. */
+    fun notInLibraryYet(ctx: Context) {
+        say("Still adding it to your library. Try again in a moment.")
+        val app = ctx.applicationContext
+        scope.launch { withContext(Dispatchers.Main) { Library.scan(app, force = true) } }
+    }
+
     /** Undoes a download: deletes the song from your music folder and lets it be downloaded again. */
     fun deleteDownload(ctx: Context, id: String) {
         val app = ctx.applicationContext

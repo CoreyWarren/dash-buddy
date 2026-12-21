@@ -1,5 +1,15 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.material.icons.filled.LibraryMusic
+
+import androidx.compose.material.icons.filled.PlaylistAdd
+
+import androidx.compose.material.icons.filled.QueueMusic
+
+import androidx.compose.material.icons.filled.PlaylistPlay
+
+import androidx.compose.material.icons.filled.PlayArrow
+
 import androidx.compose.runtime.mutableStateOf
 
 import androidx.compose.runtime.remember
@@ -142,7 +152,7 @@ private fun TextBox(value: String, onChange: (String) -> Unit, hint: String, onG
 
 @Suppress("DEPRECATION")
 @Composable
-fun GetMusicScreen() {
+fun GetMusicScreen(c: androidx.media3.session.MediaController?) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { YtImport.enqueue(ctx) }
@@ -243,7 +253,7 @@ fun GetMusicScreen() {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                items(view.entries, key = { it.id }) { e -> EntryRow(e, view, editable = true) }
+                items(view.entries, key = { it.id }) { e -> EntryRow(e, view, c, editable = true) }
             } else {
                 // ----- Search, links and downloads -----
                 item {
@@ -372,13 +382,21 @@ private fun JobRow(j: YtJob, faded: Boolean) {
 }
 
 @Composable
-private fun EntryRow(e: YtEntry, c: YtCollection, editable: Boolean) {
+private fun EntryRow(e: YtEntry, c: YtCollection, player: androidx.media3.session.MediaController?, editable: Boolean) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val st = YtImport.state[e.id]
     val on = YtImport.skip[e.id] != true
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var addTo by remember { mutableStateOf(false) }
+    // The library song this download became (once the library has picked it up).
+    val done = st == ItemState.Done || st == ItemState.Had
+    val song = if (done) YtImport.libraryTrack(e.id) else null
+    if (addTo && song != null) AddToPlaylistDialog(listOf(song), onDismiss = { addTo = false })
+    fun goToSong() {
+        if (song != null) LibNav.showSong(song.uri) else YtImport.notInLibraryYet(ctx)
+    }
     if (confirmDelete) ConfirmDialog(
         "Delete ${e.title} from your phone?", "It's removed from your music folder and can be downloaded again.", "Delete",
         onDismiss = { confirmDelete = false },
@@ -386,6 +404,13 @@ private fun EntryRow(e: YtEntry, c: YtCollection, editable: Boolean) {
     if (menu) ActionMenu(
         e.title, e.artist, onDismiss = { menu = false },
         items = buildList {
+            if (song != null) {
+                add(MenuItem("Play now", Icons.Filled.PlayArrow) { Library.play(player, listOf(song), 0); LibNav.goNow = true })
+                add(MenuItem("Play next", Icons.Filled.PlaylistPlay) { QueueOps.playNext(player, listOf(song)) })
+                add(MenuItem("Add to queue", Icons.Filled.QueueMusic) { QueueOps.addToQueue(player, listOf(song)) })
+                add(MenuItem("Add to playlist", Icons.Filled.PlaylistAdd) { addTo = true })
+                add(MenuItem("Show in your library", Icons.Filled.LibraryMusic) { goToSong() })
+            }
             when (st) {
                 ItemState.Queued, ItemState.Downloading -> add(MenuItem("Cancel this download", Icons.Filled.Close, Pal.RedInk) { YtImport.cancel(e.id) })
                 ItemState.Done -> add(MenuItem("Delete this download", Icons.Filled.Delete, Pal.RedInk) { confirmDelete = true })
@@ -415,7 +440,12 @@ private fun EntryRow(e: YtEntry, c: YtCollection, editable: Boolean) {
             null -> if (on) Pal.Green else Pal.Border
         },
         e.title, sub,
-        onClick = { if (editable && st == null) YtImport.skip[e.id] = on },
+        onClick = {
+            when {
+                done -> goToSong()
+                editable && st == null -> YtImport.skip[e.id] = on
+            }
+        },
         onLongClick = { menu = true },
         leading = {
             val (icon, tint) = when (st) {
