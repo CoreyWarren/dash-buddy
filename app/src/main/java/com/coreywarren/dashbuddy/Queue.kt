@@ -190,7 +190,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var rowPx by remember { mutableFloatStateOf(1f) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Pal.White)) {
         if (!inSheet) ScreenHeader("Queue", left = { IconBtn(Icons.Filled.ArrowBack, "Back to Now playing", onClick = onClose) })
         if (cc == null || n == 0) {
             Body("Nothing in the queue.", 16.sp, Modifier.padding(16.dp))

@@ -303,7 +303,9 @@ fun App(c: MediaController?) {
                 val under = tab == Tab.Now && t == prevTab
                 if (!visible && !under) continue
                 androidx.compose.runtime.key(t) {
-                    Box(Modifier.fillMaxSize().zIndex(if (visible) 1f else 0f).background(Pal.White)) {
+                    // Now Playing paints its own background inside the part that slides and fades,
+                    // so the screen underneath shows through as you swipe it away.
+                    Box(Modifier.fillMaxSize().zIndex(if (visible) 1f else 0f).then(if (t == Tab.Now) Modifier else Modifier.background(Pal.White))) {
                         androidx.compose.runtime.CompositionLocalProvider(
                             androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides (if (visible) owner!! else deaf),
                         ) {

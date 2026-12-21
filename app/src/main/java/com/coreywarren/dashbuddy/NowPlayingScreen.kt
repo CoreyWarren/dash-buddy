@@ -483,7 +483,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().pullDownToClose(
             pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,
-        )
+        ).background(Pal.White)
     ) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
@@ -655,7 +655,7 @@ private fun AddArtBox(onAdd: () -> Unit) {
 
 @Composable
 private fun EmptyNowPlaying(onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Pal.White)) {
         ScreenHeader("Now playing")
         Column(Modifier.padding(16.dp)) {
             Panel(Pal.Blue) {
