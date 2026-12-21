@@ -8,6 +8,10 @@ Ideas we've agreed are worth building, roughly in order.
 3. **Write credits into the files** – save title, artist, album and artwork into MP3, FLAC, M4A and WAV tags so other players see them (credits are app-only for now).
 4. **Get music: new files** – the old Inbox idea: show new songs in Download (or Seal's folder), tag them and move them into the library in one step.
 
+## Ideas to build next (added Dec 21)
+- **Song themes from cover art** – buttons, seek bar and accents take their colours from the album cover, as smooth animated gradients that shift when the song changes. Customisable: pick your own colours or gradient, set per song or per album, or turn it off.
+- **Custom playheads** – choose the seek-bar needle per song: spinning triangle, star, square, a little CD that spins while playing, and more.
+
 ## Watch
 - Mini player sometimes not opening Now Playing while downloads run (0.1.14 made it sturdier; check Settings → Last crash report if it happens again).
 
@@ -26,6 +30,8 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
+- 0.1.38 Now Playing fades away on swipe to reveal the screen you came from (kept loaded underneath); playback position remembered across updates, crashes and closes
+- 0.1.37 Library search with filters, sorting, typed shortcuts and recent searches
 - 0.1.20 Playlists (.m3u8 in a Playlists folder, follow renamed songs, reorder, swipe to remove, rename, delete); Add to playlist on Now Playing; press-and-hold menus on songs, albums, artists, playlists, Now Playing artist/album and YouTube results; cancel any download on the spot; delete a finished download; download a result straight from search; song progress on the mini player; quieter unselected tabs instead of the red bar
 - 0.1.17 Queue (stacking Play next, Add to queue, drag to reorder, swipe to remove, played history); shuffle that keeps Play next working; loops, credits, play counts and artwork follow a song when it's renamed or moved
 - 0.1.16 Go to album (Dash Buddy, YouTube Music app or browser, set in Settings), from songs and album pages

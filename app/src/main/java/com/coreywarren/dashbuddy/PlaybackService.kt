@@ -78,6 +78,15 @@ class PlaybackService : MediaSessionService() {
         if (player.isPlaying && player.currentMediaItem?.mediaId != recordedId) handler.postDelayed(recordHistory, 10_000L)
     }
 
+    // Where you were, saved every few seconds and on every change, so after an update or a crash
+    // the app comes back with the same song at about the same time, paused and ready.
+    private val saveTick = object : Runnable {
+        override fun run() {
+            if (player.isPlaying) Resume.save(this@PlaybackService, player)
+            handler.postDelayed(this, 5_000L)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Stats.init(this)
@@ -127,12 +136,13 @@ class PlaybackService : MediaSessionService() {
                 runCatching { QueueOps.topUp(player) }
                 listenedThisSong = 0L
                 playCounted = false
+                Resume.save(this@PlaybackService, player)
                 recordedId = ""
                 scheduleHistory()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) Stats.saveIfDirty()
+                if (!isPlaying) { Stats.saveIfDirty(); Resume.save(this@PlaybackService, player) }
                 scheduleHistory()
             }
 
@@ -187,6 +197,9 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
+        // Pick up where you left off if the app was closed, updated or crashed.
+        runCatching { Resume.restore(this, player) }.onFailure { DebugLog.log("svc", "resume failed: $it") }
+        handler.postDelayed(saveTick, 5_000L)
         handler.post(loopWatch)
         handler.postDelayed(statTick, 15_000L)
     }
@@ -202,6 +215,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         DebugLog.log("svc", "player service destroyed")
         current = null
+        runCatching { Resume.save(this, player) }
+        handler.removeCallbacks(saveTick)
         handler.removeCallbacks(loopWatch)
         handler.removeCallbacks(statTick)
         Stats.saveIfDirty()

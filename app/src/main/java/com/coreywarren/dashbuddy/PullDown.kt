@@ -78,8 +78,10 @@ fun Modifier.pullDownToClose(
     this
         .onGloballyPositioned { state.root = it }
         .graphicsLayer {
-            // The page simply moves with your finger; nothing else changes.
+            // The page moves with your finger and fades away, revealing the screen underneath.
+            val f = (state.offset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
             translationY = state.offset
+            alpha = (1f - f * 1.5f).coerceIn(0f, 1f)
         }
         .pointerInput(Unit) {
             awaitEachGesture {

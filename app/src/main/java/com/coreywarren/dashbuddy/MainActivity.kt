@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.zIndex
+
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
@@ -267,6 +269,9 @@ enum class Tab { Library, Now, Get }
 fun App(c: MediaController?) {
     val s = rememberPState(c)
     var tab by rememberSaveable { mutableStateOf(Tab.Library) }
+    /** The last tab that wasn't Now Playing: where swiping Now Playing down goes back to. */
+    var prevTab by rememberSaveable { mutableStateOf(Tab.Library) }
+    LaunchedEffect(tab) { if (tab != Tab.Now) prevTab = tab }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Column(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
@@ -282,19 +287,44 @@ fun App(c: MediaController?) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
+            // While Now Playing is open, the screen you came from stays loaded underneath it, so
+            // swiping Now Playing down fades it away to reveal that screen exactly as you left it.
             val holder = rememberSaveableStateHolder()
-            holder.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
-                    Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
-                    Tab.Get -> GetMusicScreen(c)
+            val owner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+            // The screen underneath must not react to Back while it's covered.
+            val deaf = remember(owner) {
+                object : androidx.activity.OnBackPressedDispatcherOwner {
+                    override val onBackPressedDispatcher = androidx.activity.OnBackPressedDispatcher()
+                    override val lifecycle: androidx.lifecycle.Lifecycle get() = owner!!.lifecycle
+                }
+            }
+            for (t in Tab.entries) {
+                val visible = t == tab
+                val under = tab == Tab.Now && t == prevTab
+                if (!visible && !under) continue
+                androidx.compose.runtime.key(t) {
+                    Box(Modifier.fillMaxSize().zIndex(if (visible) 1f else 0f).background(Pal.White)) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides (if (visible) owner!! else deaf),
+                        ) {
+                            holder.SaveableStateProvider(t.name) {
+                                when (t) {
+                                    Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
+                                    Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = prevTab })
+                                    Tab.Get -> GetMusicScreen(c)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
         if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
     }
-    BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) { tab = Tab.Library }
+    BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) {
+        tab = if (tab == Tab.Now) prevTab else Tab.Library
+    }
     // Shares, "find this album" and the download notification switch to Get music.
     LaunchedEffect(YtImport.open) {
         if (YtImport.open) { tab = Tab.Get; YtImport.open = false }
