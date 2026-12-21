@@ -166,7 +166,7 @@ fun PrecisionSeekBar(
             }
             // played part (in the cover's colours when themed)
             val played = Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5)
-            if (songTheme != null) drawRoundRect(songTheme.brush(songTheme.line(), size.width), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            if (songTheme != null && Hub.themeSeek) drawRoundRect(songTheme.brush(songTheme.line(), size.width), Offset(padPx, cy - r5), played, CornerRadius(r5))
             else drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), played, CornerRadius(r5))
             // A and B markers
             fun marker(ms: Long, color: Color, label: String) {

@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,10 +60,12 @@ fun DButton(
         { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() }
     } else null
     val theme = LocalSongTheme.current
+    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed = press.collectIsPressedAsState()
     val themed = when {
         theme == null -> Modifier.background(bg).border(2.dp, border, shape)
-        bg == Pal.Ink -> Modifier.themeFill(theme)
-        bg == Pal.Card -> Modifier.background(Pal.Card).themeWash(theme).themeOutline(theme)
+        bg == Pal.Ink && Hub.themePlay -> Modifier.themeFill(theme, pressed)
+        bg == Pal.Card && Hub.themeButtons -> Modifier.background(Pal.Card).themeWash(theme, pressed).themeOutline(theme, pressed)
         else -> Modifier.background(bg).border(2.dp, border, shape)
     }
     Row(
@@ -69,7 +73,10 @@ fun DButton(
             .heightIn(min = minHeight)
             .clip(shape)
             .then(themed)
-            .combinedClickable(role = Role.Button, onLongClick = long, onClick = onClick)
+            .combinedClickable(
+                interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Button, onLongClick = long, onClick = onClick,
+            )
             .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

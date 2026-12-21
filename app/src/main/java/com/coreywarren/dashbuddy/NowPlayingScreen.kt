@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.draw.blur
+
+import androidx.compose.foundation.layout.offset
+
 import androidx.compose.ui.graphics.asAndroidBitmap
 
 import android.content.res.Configuration
@@ -299,7 +303,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                 { playPause() }, Modifier.weight(1.3f), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink, minHeight = 72.dp,
                 desc = if (s.playing || Hub.counting) "Pause" else "Play",
                 onLongClick = { options = true },
-            ) { Ic(if (s.playing || Hub.counting) Icons.Filled.Pause else Icons.Filled.PlayArrow, 46.dp) }
+            ) { ShadowIc(if (s.playing || Hub.counting) Icons.Filled.Pause else Icons.Filled.PlayArrow, 46.dp) }
             DButton({
                 val cc = c ?: return@DButton
                 if (cc.hasNextMediaItem()) cc.seekToNextMediaItem() else say = "This is the last song in the queue."
@@ -707,5 +711,21 @@ private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, l
             Ic(icon, 24.dp)
             Cond(label, 15.sp, maxLines = 1)
         }
+    }
+}
+
+
+/** An icon with a soft drop shadow under the symbol itself (not the button), when that's turned on. */
+@Composable
+private fun ShadowIc(icon: androidx.compose.ui.graphics.vector.ImageVector, size: androidx.compose.ui.unit.Dp) {
+    Box(contentAlignment = Alignment.Center) {
+        if (Hub.playShadow) {
+            androidx.compose.material3.Icon(
+                icon, null,
+                Modifier.size(size).offset(x = 1.5.dp, y = 3.dp).blur(4.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
+                tint = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+            )
+        }
+        Ic(icon, size)
     }
 }

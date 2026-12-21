@@ -91,7 +91,22 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         Stats.init(this)
         History.init(this)
-        player = ExoPlayer.Builder(this)
+        // The audio also passes through LoudnessSink, which measures how loud the music is
+        // (for the colours that pulse with the music). It doesn't change the sound.
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(LoudnessSink)))
+                    .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -142,7 +157,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) { Stats.saveIfDirty(); Resume.save(this@PlaybackService, player) }
+                if (!isPlaying) { Stats.saveIfDirty(); Resume.save(this@PlaybackService, player); Loudness.level = 0f }
                 scheduleHistory()
             }
 

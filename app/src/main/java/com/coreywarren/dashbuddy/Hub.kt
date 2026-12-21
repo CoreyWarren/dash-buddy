@@ -40,6 +40,20 @@ object Hub {
 
     /** Colour Now Playing's buttons from the song's cover art. */
     var coverTheme by mutableStateOf(true)
+    /** Which parts take the colours. */
+    var themePlay by mutableStateOf(true)
+    var themeButtons by mutableStateOf(true)
+    var themeSeek by mutableStateOf(true)
+    /** Colour strength in percent (25 to 200). */
+    var themeStrength by mutableIntStateOf(100)
+    /** Gradient drift: 0 off, 1 slow, 2 normal, 3 fast. */
+    var themeSpeed by mutableIntStateOf(2)
+    /** Show the cover's opposite colours while a button is held down. */
+    var themeInvertPress by mutableStateOf(true)
+    /** Soft shadow under the play/pause symbol. */
+    var playShadow by mutableStateOf(true)
+    /** How much louder parts of the music strengthen the colours, in percent (0 = off). */
+    var themeLoudBoost by mutableIntStateOf(0)
     fun barColorValue() = when (barColor) { 1 -> Pal.Red; 2 -> Pal.Ink; 3 -> Pal.Green; else -> Pal.Blue }
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
@@ -100,6 +114,14 @@ object Hub {
         albumTarget = p.getInt("albumTarget", 0)
         barColor = p.getInt("barColor", 0)
         coverTheme = p.getBoolean("coverTheme", true)
+        themePlay = p.getBoolean("themePlay", true)
+        themeButtons = p.getBoolean("themeButtons", true)
+        themeSeek = p.getBoolean("themeSeek", true)
+        themeStrength = p.getInt("themeStrength", 100)
+        themeSpeed = p.getInt("themeSpeed", 2)
+        themeInvertPress = p.getBoolean("themeInvertPress", true)
+        playShadow = p.getBoolean("playShadow", true)
+        themeLoudBoost = p.getInt("themeLoudBoost", 0)
     }
 
     fun save(ctx: Context) {
@@ -110,6 +132,14 @@ object Hub {
             .putInt("albumTarget", albumTarget)
             .putInt("barColor", barColor)
             .putBoolean("coverTheme", coverTheme)
+            .putBoolean("themePlay", themePlay)
+            .putBoolean("themeButtons", themeButtons)
+            .putBoolean("themeSeek", themeSeek)
+            .putInt("themeStrength", themeStrength)
+            .putInt("themeSpeed", themeSpeed)
+            .putBoolean("themeInvertPress", themeInvertPress)
+            .putBoolean("playShadow", playShadow)
+            .putInt("themeLoudBoost", themeLoudBoost)
             .apply()
     }
 }

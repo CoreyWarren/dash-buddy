@@ -663,11 +663,7 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Chip("Vibrate on speed change", Hub.vibrate, Modifier.fillMaxWidth()) { Hub.vibrate = !Hub.vibrate; Hub.save(ctx) }
                 }
-                Panel(Pal.Violet) {
-                    Cond("Now Playing colours", 21.sp, color = Pal.Ink)
-                    Spacer(Modifier.height(6.dp))
-                    Chip("Colour buttons from the cover art", Hub.coverTheme, Modifier.fillMaxWidth()) { Hub.coverTheme = !Hub.coverTheme; Hub.save(ctx) }
-                }
+                ThemeSettings()
                 // Debug log: record 10 seconds of everything, then copy or share it.
                 run {
                     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -718,5 +714,64 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                 Body("Dash Buddy $version", 13.sp, Modifier.padding(top = 8.dp, bottom = 24.dp))
             }
         }
+    }
+}
+
+
+/** Settings for Now Playing's cover-art colours. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeSettings() {
+    val ctx = LocalContext.current
+    fun save() = Hub.save(ctx)
+    Panel(Pal.Violet) {
+        Cond("Now Playing colours", 21.sp, color = Pal.Ink)
+        Spacer(Modifier.height(6.dp))
+        Chip("Colour Now Playing from the cover art", Hub.coverTheme, Modifier.fillMaxWidth()) { Hub.coverTheme = !Hub.coverTheme; save() }
+        if (Hub.coverTheme) {
+            SectionLabel("Colour these", Modifier.padding(top = 10.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Play button", Hub.themePlay) { Hub.themePlay = !Hub.themePlay; save() }
+                Chip("Other buttons", Hub.themeButtons) { Hub.themeButtons = !Hub.themeButtons; save() }
+                Chip("Seek bar", Hub.themeSeek) { Hub.themeSeek = !Hub.themeSeek; save() }
+            }
+
+            SectionLabel("Strength", Modifier.padding(top = 10.dp))
+            Stepper("${Hub.themeStrength}%", onMinus = { Hub.themeStrength = (Hub.themeStrength - 25).coerceAtLeast(25); save() },
+                onPlus = { Hub.themeStrength = (Hub.themeStrength + 25).coerceAtMost(200); save() })
+
+            SectionLabel("Movement", Modifier.padding(top = 10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Still", 1 to "Slow", 2 to "Normal", 3 to "Fast").forEach { (v, label) ->
+                    Chip(label, Hub.themeSpeed == v, Modifier.weight(1f)) { Hub.themeSpeed = v; save() }
+                }
+            }
+
+            SectionLabel("Pulse with the music", Modifier.padding(top = 10.dp))
+            Body("Louder moments make the colours stronger by up to this much.", 14.sp)
+            Spacer(Modifier.height(4.dp))
+            Stepper(if (Hub.themeLoudBoost == 0) "Off" else "+${Hub.themeLoudBoost}%",
+                onMinus = { Hub.themeLoudBoost = (Hub.themeLoudBoost - 25).coerceAtLeast(0); save() },
+                onPlus = { Hub.themeLoudBoost = (Hub.themeLoudBoost + 25).coerceAtMost(300); save() })
+
+            SectionLabel("Extras", Modifier.padding(top = 10.dp))
+            Chip("Opposite colours while a button is held", Hub.themeInvertPress, Modifier.fillMaxWidth()) { Hub.themeInvertPress = !Hub.themeInvertPress; save() }
+            Spacer(Modifier.height(8.dp))
+            Chip("Shadow under the play and pause symbol", Hub.playShadow, Modifier.fillMaxWidth()) { Hub.playShadow = !Hub.playShadow; save() }
+            Spacer(Modifier.height(8.dp))
+            var cleared by remember { mutableStateOf(false) }
+            DButton({ ThemeStore.clearAll(); cleared = true }, Modifier.fillMaxWidth(), minHeight = 48.dp) {
+                Cond(if (cleared) "Done · colours re-picked as songs play" else "Re-pick colours for all songs (${ThemeStore.count} saved)", 17.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DButton(onMinus, Modifier.weight(1f), minHeight = 48.dp) { Cond("−", 24.sp) }
+        Cond(value, 22.sp, Modifier.weight(1.2f), color = Pal.Ink, align = androidx.compose.ui.text.style.TextAlign.Center)
+        DButton(onPlus, Modifier.weight(1f), minHeight = 48.dp) { Cond("+", 24.sp) }
     }
 }
