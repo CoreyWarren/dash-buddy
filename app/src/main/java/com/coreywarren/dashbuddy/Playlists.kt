@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -309,7 +310,7 @@ fun PlaylistDetail(p: Playlist, c: MediaController?, onOpenNow: () -> Unit, onFi
         item {
             Spacer(Modifier.height(12.dp))
             // Hold the name for rename, delete and the rest.
-            Box(Modifier.pointerInput(p.id) { androidx.compose.foundation.gestures.detectTapGestures(onLongPress = { listMenu = true }) }) {
+            Box(Modifier.pointerInput(p.id) { detectTapGestures(onLongPress = { listMenu = true }) }) {
                 Cond(p.name, 30.sp, color = Pal.Ink, maxLines = 2)
             }
             val missing = p.entries.size - rows.size
