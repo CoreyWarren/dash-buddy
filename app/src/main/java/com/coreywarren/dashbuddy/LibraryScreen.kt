@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     }
 
     val inDetail = openAlbum != null || openArtist != null
+    // Remembers the scroll position of each list and each album or artist page separately.
+    val views = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = when {
@@ -118,8 +121,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         val artist = openArtist?.let { n -> artists.firstOrNull { it.first == n } }
 
         when {
-            album != null -> AlbumDetail(album, c, onOpenNow)
-            artist != null -> {
+            album != null -> views.SaveableStateProvider("album:${album.key}") { AlbumDetail(album, c, onOpenNow) }
+            artist != null -> views.SaveableStateProvider("artist:${artist.first}") {
                 val artistAlbums = remember(artist) { Library.albumsOf(artist.second) }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
@@ -151,6 +154,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         14.sp, Modifier.padding(vertical = 8.dp), maxLines = 1,
                     )
                     val emptyLib = tracks.isEmpty() && !Library.scanning
+                    views.SaveableStateProvider("list:$section") {
                     LazyColumn(Modifier.fillMaxSize()) {
                         if (showAdd || emptyLib || Library.importing) item {
                             AddMusicPanel(
@@ -173,6 +177,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             }
                         }
                         item { Spacer(Modifier.height(16.dp)) }
+                    }
                     }
                 }
             }

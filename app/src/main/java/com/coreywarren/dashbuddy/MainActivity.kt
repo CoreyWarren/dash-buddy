@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,10 +163,14 @@ fun App(c: MediaController?) {
 
     Column(Modifier.fillMaxSize().background(Pal.White).safeDrawingPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
-                Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
-                Tab.Inbox -> InboxScreen()
+            // Each tab keeps its state (open album, scroll position) while you're on another tab.
+            val holder = rememberSaveableStateHolder()
+            holder.SaveableStateProvider(tab.name) {
+                when (tab) {
+                    Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
+                    Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = Tab.Library })
+                    Tab.Inbox -> InboxScreen()
+                }
             }
         }
         if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { tab = Tab.Now }
