@@ -78,9 +78,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         if (uri != null) scope.launch { Library.importFolder(ctx, uri, Library.addMode) }
     }
 
-    var section: String
-        get() = LibNav.section
-        set(v) { LibNav.section = v }
+    var section by LibNav::section
     var sort by rememberSaveable { mutableStateOf("az") }
     var sortAlbums by rememberSaveable { mutableStateOf("az") }
     var sortArtists by rememberSaveable { mutableStateOf("az") }
@@ -91,15 +89,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var menuUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var openAlbum: String?
-        get() = LibNav.album
-        set(v) { LibNav.album = v }
-    var openArtist: String?
-        get() = LibNav.artist
-        set(v) { LibNav.artist = v }
-    var openPlaylist: String?
-        get() = LibNav.playlist
-        set(v) { LibNav.playlist = v }
+    var openAlbum by LibNav::album
+    var openArtist by LibNav::artist
+    var openPlaylist by LibNav::playlist
     var albumMenu by rememberSaveable { mutableStateOf<String?>(null) }
     var artistMenu by rememberSaveable { mutableStateOf<String?>(null) }
     var playlistMenu by rememberSaveable { mutableStateOf<String?>(null) }
