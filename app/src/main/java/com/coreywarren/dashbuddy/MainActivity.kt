@@ -333,7 +333,14 @@ fun App(c: MediaController?) {
                 }
             }
         }
-        if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
+        if (!(landscape && tab == Tab.Now)) BottomNav(tab) { t ->
+            if (t == tab) when (t) {
+                // Tapping the tab you're on takes you to its top.
+                Tab.Library -> LibNav.topTick++
+                Tab.Now -> LibNav.nowTopTick++
+                Tab.Get -> YtImport.view = null
+            } else tab = t
+        }
     }
     BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) {
         tab = if (tab == Tab.Now) prevTab else Tab.Library
@@ -368,9 +375,9 @@ fun MiniPlayer(c: MediaController?, s: PState, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Cond(s.title.ifBlank { "Playing" }, 19.sp, color = Pal.Ink)
+                Cond(s.title.ifBlank { "Playing" }, 19.sp, Modifier.fillMaxWidth().marquee(), color = Pal.Ink)
                 Row {
-                    Body(s.artist, 14.sp, Modifier.weight(1f, fill = false), maxLines = 1)
+                    Body(s.artist, 14.sp, Modifier.weight(1f, fill = false).marquee(), maxLines = 1)
                     Body("  " + fmt(s.position) + " / " + fmt(s.duration), 14.sp, maxLines = 1)
                 }
             }

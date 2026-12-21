@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,8 +87,9 @@ object ThemeStore {
 
     fun init(ctx: Context) {
         if (file != null) return
-        // themes2.json: colours from the newer picker (the old file is ignored, so every song is re-picked).
-        val f = File(ctx.filesDir, "themes2.json")
+        // themes3.json: three colours plus how much of the cover each covers (older files are ignored,
+        // so every song is re-picked with the current picker).
+        val f = File(ctx.filesDir, "themes3.json")
         file = f
         if (f.exists()) runCatching {
             val o = JSONObject(f.readText())
@@ -144,24 +148,45 @@ object ThemeStore {
             if (i >= 0) folded[i] = folded[i].copy(share = folded[i].share + c.share) else folded += c
         }
         val pool = folded.filter { it.share >= 0.008 }.ifEmpty { folded }
-        val first = pool.maxBy { it.share * (1.0 + 2.0 * it.lab.chroma) }
+        // How much a colour counts as a colour: greys, near-black and near-white count less, so dark
+        // shadows and warm greys (which read as brown) don't push out the cover's real reds and blues.
+        fun vivid(c: Cand): Double {
+            val chroma = (c.lab.chroma / 0.12).coerceAtMost(1.0)
+            val extreme = if (c.lab.l < 0.18 || c.lab.l > 0.94) 0.45 else 1.0
+            return (0.25 + 0.75 * chroma) * extreme
+        }
+        val first = pool.maxBy { it.share * vivid(it) }
         val picked = arrayListOf(first)
         while (picked.size < 3 && picked.size < pool.size) {
             val next = pool.filter { it !in picked }.maxByOrNull { c ->
                 val gap = picked.minOf { apart(it.lab, c.lab) }
-                gap * c.share.pow(0.25)
+                gap * c.share.pow(0.3) * vivid(c)
             } ?: break
+            // Too similar to what we have: stop rather than add a near-duplicate.
+            if (picked.minOf { apart(it.lab, next.lab) } < 0.06) break
             picked += next
         }
-        // A plain cover may have fewer than three colours: make lighter and darker versions of what's there.
-        val out = picked.map { it.rgb }.toMutableList()
-        while (out.size < 3) {
-            val base = Color(out.first())
-            out += (if (out.size == 1) lerp(base, Color.White, 0.45f) else lerp(base, Color.Black, 0.45f)).let {
-                (0xFF shl 24) or ((it.red * 255).toInt() shl 16) or ((it.green * 255).toInt() shl 8) or (it.blue * 255).toInt()
-            }
+        // How much of the cover each picked colour stands for: every colour on the cover joins the
+        // picked colour it's closest to.
+        val amount = DoubleArray(picked.size)
+        for (c in folded) {
+            val i = picked.indices.minBy { apart(picked[it].lab, c.lab) }
+            amount[i] += c.share
         }
-        return out
+        val colors = picked.map { it.rgb }.toMutableList()
+        val weights = amount.toMutableList()
+        // A plain cover may have fewer than three colours: add lighter and darker versions of the main one.
+        while (colors.size < 3) {
+            val base = Color(colors.first())
+            val made = if (colors.size == 1) lerp(base, Color.White, 0.4f) else lerp(base, Color.Black, 0.4f)
+            colors += (0xFF shl 24) or ((made.red * 255).toInt() shl 16) or ((made.green * 255).toInt() shl 8) or (made.blue * 255).toInt()
+            weights += 0.15
+        }
+        // Every colour gets at least a little room so it's visible; then scale to 1000.
+        val sum = weights.sum().coerceAtLeast(1e-6)
+        val w = weights.map { (it / sum).coerceAtLeast(0.12) }
+        val sum2 = w.sum()
+        return colors + w.map { (it / sum2 * 1000).toInt() }
     }
 }
 
@@ -186,95 +211,159 @@ object Loudness {
     @Volatile var level = 0f
 }
 
-/** The current song's colours, blending when the song changes, with a slow drift and loudness pulse. */
+/** The current song's colours (blending when the song changes), how much of each, and a running clock. */
 class SongTheme(
     val a: State<Color>, val b: State<Color>, val c: State<Color>,
-    val phase: State<Float>, val loud: State<Float>,
+    val weights: State<List<Float>>,
+    /** Seconds of movement so far (stands still when movement is off). */
+    val time: State<Float>,
+    val loud: State<Float>,
 ) {
     /** How strong the colours are now: the Settings strength, raised by the music's loudness if that's on. */
     fun strength(): Float = (Hub.themeStrength / 100f) * (1f + (Hub.themeLoudBoost / 100f) * loud.value)
 
     private fun base(invert: Boolean) = listOf(a.value, b.value, c.value).map { if (invert) it.inverted() else it }
 
-    /** Filled buttons (white icon on top): dark enough to read, blended from black by strength. */
+    /** Filled buttons (white symbol with a shadow on top): vivid, only darkened if very light. */
     fun fill(invert: Boolean = false): List<Color> {
         val k = strength()
-        return base(invert).map { lerp(Pal.Ink, it.atMost(0.26f + 0.08f * (k - 1f).coerceIn(0f, 1.5f)), k.coerceIn(0f, 1f)) }
+        return base(invert).map { lerp(Pal.Ink, it.atMost(0.45f), k.coerceIn(0f, 1f)) }
     }
 
-    /** Outlines and lines on white: dark enough to see. */
-    fun line(invert: Boolean = false): List<Color> = base(invert).map { it.atMost(0.55f) }
+    /** Outlines and lines on white: only very light colours are darkened, so they stay visible. */
+    fun line(invert: Boolean = false): List<Color> = base(invert).map { it.atMost(0.72f) }
 
-    fun brush(colors: List<Color>, width: Float): Brush {
-        val span = 900f
-        val shift = phase.value * span * 2f
-        return Brush.linearGradient(
-            colors + colors.first(),
-            start = Offset(-shift, 0f),
-            end = Offset(-shift + span, width * 0.15f),
-            tileMode = TileMode.Mirror,
+    /**
+     * The colours laid out in proportion to how much of the cover they cover, wrapping round so the
+     * pattern repeats without a seam.
+     */
+    private fun stops(colors: List<Color>): Array<Pair<Float, Color>> {
+        val w = weights.value.let { if (it.size == 3) it else listOf(1f / 3, 1f / 3, 1f / 3) }
+        val total = w.sum().coerceAtLeast(0.001f)
+        val n = w.map { it / total }
+        val centers = FloatArray(3)
+        var acc = 0f
+        for (i in 0 until 3) { centers[i] = acc + n[i] / 2f; acc += n[i] }
+        val wrapGap = (1f - centers[2]) + centers[0]
+        val edge = lerp(colors[2], colors[0], ((1f - centers[2]) / wrapGap).coerceIn(0f, 1f))
+        return arrayOf(0f to edge, centers[0] to colors[0], centers[1] to colors[1], centers[2] to colors[2], 1f to edge)
+    }
+
+    /**
+     * A slowly wandering pattern: the colour bands drift one way, never back and forth, while their
+     * direction turns very slowly, so it never visibly loops. [origin] is where this element sits on
+     * screen, so neighbouring buttons look like windows onto one shared surface.
+     */
+    fun brush(colors: List<Color>, origin: Offset): Brush {
+        val t = time.value
+        val span = 1100f
+        val angle = t * 0.11f + 0.6f * kotlin.math.sin(t * 0.037f)
+        val dx = cos(angle.toDouble()).toFloat(); val dy = sin(angle.toDouble()).toFloat()
+        val along = (t * 55f) % span
+        // A point that wanders on a slow figure-eight, so the bands bend and breathe a little.
+        val cx = 540f + 420f * sin(t * 0.21f) - origin.x
+        val cy = 900f + 520f * sin(t * 0.13f + 1.3f) - origin.y
+        val start = Offset(cx + dx * along, cy + dy * along)
+        val end = Offset(start.x + dx * span, start.y + dy * span)
+        return Brush.linearGradient(colorStops = stops(colors), start = start, end = end, tileMode = TileMode.Repeated)
+    }
+
+    /** A soft second layer that drifts on its own path, giving the wavy look. */
+    fun glow(colors: List<Color>, origin: Offset, alpha: Float): Brush {
+        val t = time.value
+        val gx = 540f + 600f * sin(t * 0.17f + 2.1f) - origin.x
+        val gy = 900f + 700f * cos(t * 0.11f) - origin.y
+        return Brush.radialGradient(
+            listOf(colors[1].copy(alpha = alpha), colors[1].copy(alpha = 0f)),
+            center = Offset(gx, gy), radius = 650f,
         )
     }
 }
 
 val LocalSongTheme = compositionLocalOf<SongTheme?> { null }
 
+/** Turns stored values (three colours, then three amounts out of 1000) into a theme. */
 @Composable
-fun rememberSongTheme(colors: List<Int>?): SongTheme? {
-    val base = colors?.map { Color(it) }
+fun rememberSongTheme(stored: List<Int>?): SongTheme? {
+    val base = stored?.take(3)?.map { Color(it) }
+    val w = stored?.drop(3)?.take(3)?.map { it / 1000f }?.takeIf { it.size == 3 } ?: listOf(1f / 3, 1f / 3, 1f / 3)
     val a = animateColorAsState(base?.getOrNull(0) ?: Pal.Ink, tween(900), label = "themeA")
     val b = animateColorAsState(base?.getOrNull(1) ?: Pal.Ink, tween(900), label = "themeB")
     val c = animateColorAsState(base?.getOrNull(2) ?: Pal.Ink, tween(900), label = "themeC")
-    // Drift speed from Settings: off, slow, normal or fast.
-    val ms = when (Hub.themeSpeed) { 1 -> 16000; 3 -> 4500; else -> 9000 }
-    val phase = key(Hub.themeSpeed) {
-        val drift = rememberInfiniteTransition(label = "themeDrift")
-        drift.animateFloat(0f, 1f, infiniteRepeatable(tween(ms, easing = LinearEasing), RepeatMode.Reverse), label = "phase")
+    val weights = remember { androidx.compose.runtime.mutableStateOf(w) }
+    weights.value = w
+    // The clock: runs every frame at the chosen speed, and simply stops when movement is off.
+    val time = remember { mutableFloatStateOf(0f) }
+    val speed = when (Hub.themeSpeed) { 0 -> 0f; 1 -> 0.45f; 3 -> 2.2f; else -> 1f }
+    LaunchedEffect(speed, base != null) {
+        if (speed == 0f || base == null) return@LaunchedEffect
+        var last = 0L
+        while (true) withFrameNanos { now ->
+            if (last != 0L) time.floatValue += (now - last) / 1e9f * speed
+            last = now
+        }
     }
-    val still = remember { mutableFloatStateOf(0f) }
     // Follow the music's loudness every frame, but only while that option is on.
     val loud = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Hub.themeLoudBoost, base != null) {
         if (Hub.themeLoudBoost == 0 || base == null) { loud.floatValue = 0f; return@LaunchedEffect }
         while (true) withFrameNanos { loud.floatValue = loud.floatValue * 0.6f + Loudness.level * 0.4f }
     }
-    return if (base == null) null else SongTheme(a, b, c, if (Hub.themeSpeed == 0) still else phase, loud)
+    return if (base == null) null else SongTheme(a, b, c, weights, time, loud)
+}
+
+/** Remembers where an element is on screen, for the shared pattern. */
+private fun Modifier.trackOrigin(holder: FloatArray): Modifier = this.onGloballyPositioned {
+    val p = it.positionInRoot(); holder[0] = p.x; holder[1] = p.y
 }
 
 /** A moving gradient outline (inverted while [pressed], if that option is on). */
-fun Modifier.themeOutline(theme: SongTheme, pressed: State<Boolean>, width: Dp = 2.dp, radius: Dp = 12.dp): Modifier = drawWithCache {
-    val r = radius.toPx()
-    onDrawWithContent {
-        drawContent()
-        val w = width.toPx() * (0.75f + 0.5f * theme.strength().coerceIn(0f, 2f))
-        val inv = pressed.value && Hub.themeInvertPress
-        drawRoundRect(
-            theme.brush(theme.line(inv), size.width), topLeft = Offset(w / 2, w / 2),
-            size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(r), style = Stroke(w),
-        )
+fun Modifier.themeOutline(theme: SongTheme, pressed: State<Boolean>, width: Dp = 2.dp, radius: Dp = 12.dp): Modifier = composed {
+    val o = remember { FloatArray(2) }
+    trackOrigin(o).drawWithCache {
+        val r = radius.toPx()
+        onDrawWithContent {
+            drawContent()
+            val w = width.toPx() * (0.75f + 0.5f * theme.strength().coerceIn(0f, 2f))
+            val inv = pressed.value && Hub.themeInvertPress
+            drawRoundRect(
+                theme.brush(theme.line(inv), Offset(o[0], o[1])), topLeft = Offset(w / 2, w / 2),
+                size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(r), style = Stroke(w),
+            )
+        }
     }
 }
 
-/** A moving gradient fill (for the Play button). */
-fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = drawWithCache {
-    val r = radius.toPx()
-    onDrawBehind {
-        val inv = pressed.value && Hub.themeInvertPress
-        drawRoundRect(theme.brush(theme.fill(inv), size.width), cornerRadius = CornerRadius(r))
+/** A moving gradient fill with a soft wandering glow (for the Play button). */
+fun Modifier.themeFill(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = composed {
+    val o = remember { FloatArray(2) }
+    trackOrigin(o).drawWithCache {
+        val r = radius.toPx()
+        onDrawBehind {
+            val inv = pressed.value && Hub.themeInvertPress
+            val cols = theme.fill(inv)
+            val origin = Offset(o[0], o[1])
+            drawRoundRect(theme.brush(cols, origin), cornerRadius = CornerRadius(r))
+            drawRoundRect(theme.glow(cols, origin, 0.55f), cornerRadius = CornerRadius(r))
+        }
     }
 }
 
 /** A light wash of the colours (for ordinary buttons). */
-fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = drawWithCache {
-    val r = radius.toPx()
-    onDrawBehind {
-        val inv = pressed.value && Hub.themeInvertPress
-        val alpha = if (inv) 0.35f else (0.09f * theme.strength()).coerceIn(0f, 0.45f)
-        drawRoundRect(theme.brush(theme.line(inv).map { it.copy(alpha = alpha) }, size.width), cornerRadius = CornerRadius(r))
+fun Modifier.themeWash(theme: SongTheme, pressed: State<Boolean>, radius: Dp = 12.dp): Modifier = composed {
+    val o = remember { FloatArray(2) }
+    trackOrigin(o).drawWithCache {
+        val r = radius.toPx()
+        onDrawBehind {
+            val inv = pressed.value && Hub.themeInvertPress
+            val alpha = if (inv) 0.35f else (0.10f * theme.strength()).coerceIn(0f, 0.45f)
+            val cols = theme.line(inv)
+            val origin = Offset(o[0], o[1])
+            drawRoundRect(theme.brush(cols.map { it.copy(alpha = alpha) }, origin), cornerRadius = CornerRadius(r))
+            drawRoundRect(theme.glow(cols, origin, alpha), cornerRadius = CornerRadius(r))
+        }
     }
 }
-
-@Suppress("unused") private fun unused() = cos(0.0) + sin(0.0)
 
 /**
  * Listens to the audio the player is sending to the speaker (no microphone, no permission) and keeps

@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.basicMarquee
+
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -193,3 +195,13 @@ fun Panel(stripe: Color, modifier: Modifier = Modifier, content: @Composable Col
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Body(text.uppercase(), 12.sp, modifier.padding(top = 8.dp, bottom = 6.dp))
 }
+
+
+/** Scrolls text sideways when it doesn't fit, over and over, like a car radio display. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.marquee(): Modifier = this.basicMarquee(
+    iterations = Int.MAX_VALUE,
+    initialDelayMillis = 1500,
+    repeatDelayMillis = 2000,
+    velocity = 40.dp,
+)

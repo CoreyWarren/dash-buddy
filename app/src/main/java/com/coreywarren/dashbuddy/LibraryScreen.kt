@@ -113,15 +113,26 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
             else -> base.sortedBy { it.title.lowercase() }
         }
     }
+    fun plays(l: List<Track>) = l.sumOf { Stats.get(it.uri)?.plays ?: 0 }
+    fun listened(l: List<Track>) = l.sumOf { Stats.get(it.uri)?.secs ?: 0L }
+    fun lastPlayed(l: List<Track>) = l.maxOfOrNull { Stats.get(it.uri)?.last ?: 0L } ?: 0L
     val sortedAlbums = remember(albums, sortAlbums) {
         when (sortAlbums) {
             "artist" -> albums
             "added" -> albums.sortedByDescending { a -> a.tracks.maxOf { it.modified } }
+            "played" -> albums.sortedWith(compareByDescending<Album> { plays(it.tracks) }.thenBy { it.title.lowercase() })
+            "recent" -> albums.sortedByDescending { lastPlayed(it.tracks) }
             else -> albums.sortedBy { it.title.lowercase() }
         }
     }
     val sortedArtists = remember(artists, sortArtists) {
-        if (sortArtists == "count") artists.sortedByDescending { it.second.size } else artists
+        when (sortArtists) {
+            "count" -> artists.sortedByDescending { it.second.size }
+            "played" -> artists.sortedWith(compareByDescending<Pair<String, List<Track>>> { plays(it.second) }.thenBy { it.first.lowercase() })
+            "time" -> artists.sortedByDescending { listened(it.second) }
+            "recent" -> artists.sortedByDescending { lastPlayed(it.second) }
+            else -> artists
+        }
     }
     val needCount = remember(tracks) { tracks.count { Library.needsCredits(it) } }
     val rawTitles = remember(Library.rawTracks) { Library.rawTracks.associate { it.uri to it.title } }
@@ -134,6 +145,14 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
             openPlaylist != null -> openPlaylist = null
             else -> openArtist = null
         }
+    }
+
+    // Tapping the Library tab while on Library: back to how it looks when the app starts.
+    LaunchedEffect(LibNav.topTick) {
+        if (LibNav.topTick == 0) return@LaunchedEffect
+        showSettings = false; editUri = null; menuUri = null; Search.open = false
+        openAlbum = null; openArtist = null; openPlaylist = null; openName = null
+        section = "songs"
     }
 
     if (showSettings) {
@@ -272,6 +291,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                     val emptyLib = tracks.isEmpty() && !Library.scanning
                     views.SaveableStateProvider("list:$section") {
                     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    // Tapping Library again scrolls back to the top.
+                    LaunchedEffect(LibNav.topTick) { if (LibNav.topTick > 0) listState.animateScrollToItem(0) }
                     // Jump to a song (from a finished download, for example) and highlight it briefly.
                     val focus = LibNav.focusSong
                     LaunchedEffect(focus, songs, section) {
@@ -291,8 +312,8 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             Spacer(Modifier.height(10.dp))
                             // Sorting for whichever list is showing.
                             val options = if (section == "playlists") emptyList() else when (section) {
-                                "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "added" to "Newest")
-                                "artists" -> listOf("az" to "A–Z", "count" to "Most songs")
+                                "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
+                                "artists" -> listOf("az" to "A–Z", "played" to "Most played", "time" to "Most listened", "recent" to "Last played", "count" to "Most songs")
                                 else -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
                             }
                             val current = when (section) { "albums" -> sortAlbums; "artists" -> sortArtists; else -> sort }
@@ -339,7 +360,12 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                 StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key }, onLongClick = { albumMenu = al.key }, leading = { Thumb(al.tracks.first()) })
                             }
                             "artists" -> items(sortedArtists, key = { it.first }) { (name, list) ->
-                                StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name }, onLongClick = { artistMenu = name })
+                                val extra = when (sortArtists) {
+                                    "played" -> plays(list).let { if (it == 1) " · 1 play" else " · $it plays" }
+                                    "time" -> " · " + minutesText(listened(list))
+                                    else -> ""
+                                }
+                                StripeRow(Pal.Green, name, "${list.size} songs$extra", { openArtist = name }, onLongClick = { artistMenu = name })
                             }
                             "playlists" -> {
                                 item {

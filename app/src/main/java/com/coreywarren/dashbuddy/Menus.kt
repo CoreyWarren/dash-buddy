@@ -64,6 +64,10 @@ object LibNav {
     var playlist by mutableStateOf<String?>(null)
     /** Set to switch to the Library tab. */
     var go by mutableStateOf(false)
+    /** Goes up each time the Library tab is tapped while already on it. */
+    var topTick by androidx.compose.runtime.mutableIntStateOf(0)
+    /** Goes up each time the Now playing tab is tapped while already on it. */
+    var nowTopTick by androidx.compose.runtime.mutableIntStateOf(0)
 
     fun showAlbum(key: String) { playlist = null; album = key; go = true }
     fun showArtist(name: String) { playlist = null; album = null; artist = name; go = true }

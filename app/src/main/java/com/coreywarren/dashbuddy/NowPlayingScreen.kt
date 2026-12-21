@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import kotlinx.coroutines.launch
+
 import androidx.compose.ui.draw.blur
 
 import androidx.compose.foundation.layout.offset
@@ -228,9 +230,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         var showArtistMenu by remember { mutableStateOf(false) }
         var showAlbumMenu by remember { mutableStateOf(false) }
         val cur = Library.tracks.firstOrNull { it.uri == s.mediaId }
+        // Long titles and names scroll sideways, like a car radio.
         Cond(
             s.title.ifBlank { "Untitled" }, 28.sp,
-            Modifier.pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
+            Modifier.fillMaxWidth().marquee().pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
             color = Pal.Ink,
         )
         if (showMenu) {
@@ -245,10 +248,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             val al = cur?.let { t -> Library.albumsOf(Library.tracks.filter { it.albumKey == t.albumKey }).firstOrNull() }
             if (al != null) AlbumMenu(al, c, onDismiss = { showAlbumMenu = false }, onOpenNow = {}) else showAlbumMenu = false
         }
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().marquee()) {
             Text(
                 s.artist,
-                Modifier.weight(1f, fill = false).pointerInput(s.mediaId) {
+                Modifier.pointerInput(s.mediaId) {
                     detectTapGestures(
                         onTap = { cur?.let { if (it.groupArtist != "Unknown artist") { LibNav.showArtist(it.groupArtist) } } },
                         onLongPress = { showArtistMenu = true },
@@ -260,7 +263,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                 Text("  ·  ", color = Pal.Dim, fontFamily = Barlow, fontSize = 17.sp, maxLines = 1)
                 Text(
                     s.album,
-                    Modifier.weight(1f, fill = false).pointerInput(s.mediaId) {
+                    Modifier.pointerInput(s.mediaId) {
                         detectTapGestures(
                             onTap = { cur?.let { LibNav.showAlbum(it.albumKey) } },
                             onLongPress = { showAlbumMenu = true },
@@ -507,6 +510,13 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
 
     val portraitScroll = rememberScrollState()
     val landScroll = rememberScrollState()
+    // Tapping Now playing again: close the queue and scroll back to the top.
+    LaunchedEffect(LibNav.nowTopTick) {
+        if (LibNav.nowTopTick == 0) return@LaunchedEffect
+        showQueue = false
+        launch { portraitScroll.animateScrollTo(0) }
+        landScroll.animateScrollTo(0)
+    }
     Column(
         Modifier.fillMaxSize().pullDownToClose(
             pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,

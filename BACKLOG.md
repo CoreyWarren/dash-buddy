@@ -30,6 +30,7 @@ Ideas we've agreed are worth building, roughly in order.
 - Smaller APK (trim the icon set)
 
 ## Done
+- 0.1.43 Colours: continuous wandering pattern (no side-to-side sweep), colour amounts in proportion to the cover, picker favours real colours over browns and greys; scrolling long titles and artists; artists and albums sortable by most played, most listened, last played; tap Library or Now playing again to go to the top
 - 0.1.38 Now Playing fades away on swipe to reveal the screen you came from (kept loaded underneath); playback position remembered across updates, crashes and closes
 - 0.1.37 Library search with filters, sorting, typed shortcuts and recent searches
 - 0.1.20 Playlists (.m3u8 in a Playlists folder, follow renamed songs, reorder, swipe to remove, rename, delete); Add to playlist on Now Playing; press-and-hold menus on songs, albums, artists, playlists, Now Playing artist/album and YouTube results; cancel any download on the spot; delete a finished download; download a result straight from search; song progress on the mini player; quieter unselected tabs instead of the red bar
