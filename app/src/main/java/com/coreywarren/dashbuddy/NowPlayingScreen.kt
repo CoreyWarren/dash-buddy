@@ -490,7 +490,7 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
         if (flashKey > 0) { delay(750); flashSide = 0 }
     }
     val step = (Hub.SKIP_MS / 1000).toInt()
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(Hub.bigRadius().dp)
 
     Box(
         modifier

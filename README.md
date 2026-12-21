@@ -33,8 +33,4 @@ The signing key is stored encrypted in `signing/release.jks.enc`. The workflow u
 
 ## Backlog
 
-- Inbox: new downloads to tag (album, playlist or loose tracks) and move into the library
-- Tag editor for MP3, FLAC and WAV; playlists (saved as `.m3u8` in the music folder)
-- Android Auto
-- Speed control for the whole song; adjustable skip amount; renaming loops
-- Playlist and song themes; more library tools
+See [BACKLOG.md](BACKLOG.md).

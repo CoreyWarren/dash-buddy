@@ -75,7 +75,7 @@ object LoopStore {
 object ArtStore {
     var version by mutableIntStateOf(0)
 
-    private fun file(ctx: Context, key: String): File {
+    fun file(ctx: Context, key: String): File {
         val dir = File(ctx.filesDir, "art").apply { mkdirs() }
         val safe = key.hashCode().toUInt().toString(16) + "_" + key.length
         return File(dir, "$safe.img")
@@ -106,7 +106,7 @@ object ArtStore {
         return decode(maxPx) { opts -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }
     }
 
-    private fun decode(maxPx: Int, read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+    fun decode(maxPx: Int, read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         read(bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

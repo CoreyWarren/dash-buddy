@@ -134,6 +134,7 @@ fun StripeRow(
     modifier: Modifier = Modifier,
     tint: Color = Pal.White,
     onLongClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -145,9 +146,13 @@ fun StripeRow(
             .border(1.dp, Pal.Line)
             .drawBehind { drawRect(stripe, size = Size(6.dp.toPx(), size.height)) }
             .combinedClickable(onLongClick = onLongClick, onClick = onClick)
-            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (leading != null) 14.dp else 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            leading()
+            Box(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Cond(title, 20.sp, color = Pal.Ink)
             if (sub.isNotEmpty()) Body(sub, 14.sp, maxLines = 1)

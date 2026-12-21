@@ -37,6 +37,8 @@ data class Track(
     val groupArtist: String get() = albumArtist.ifBlank { artist.ifBlank { "Unknown artist" } }
     val shownAlbum: String get() = album.ifBlank { "Unknown album" }
     val albumKey: String get() = "$groupArtist|$shownAlbum"
+    /** Same key Now Playing uses for artwork you add: per album, or per song if the album is unknown. */
+    val artKey: String get() = if (album.isNotBlank()) "$groupArtist|$album" else uri
 
     fun toJson(): JSONObject = JSONObject()
         .put("uri", uri).put("name", name).put("title", title).put("artist", artist)

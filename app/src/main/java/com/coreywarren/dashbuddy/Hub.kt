@@ -29,6 +29,11 @@ object Hub {
     var ciEvery by mutableStateOf(false)
     var vibrate by mutableStateOf(true)
 
+    /** Artwork corners: 0 = square, 1 = slight, 2 = round. Slight keeps details in the corners. */
+    var artCorners by mutableIntStateOf(1)
+    fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
+    fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
+
     // Count-in progress
     var countShown by mutableIntStateOf(0)
     var counting by mutableStateOf(false)
@@ -81,12 +86,14 @@ object Hub {
         bpm = p.getInt("bpm", 100)
         ciEvery = p.getBoolean("ciEvery", false)
         vibrate = p.getBoolean("vibrate", true)
+        artCorners = p.getInt("artCorners", 1)
     }
 
     fun save(ctx: Context) {
         ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit()
             .putInt("ciN", ciN).putInt("bpm", bpm)
             .putBoolean("ciEvery", ciEvery).putBoolean("vibrate", vibrate)
+            .putInt("artCorners", artCorners)
             .apply()
     }
 }

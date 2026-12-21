@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -75,6 +76,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var needsOnly by rememberSaveable { mutableStateOf(false) }
     var editUri by rememberSaveable { mutableStateOf<String?>(null) }
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -100,6 +102,12 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
             openAlbum != null -> openAlbum = null
             else -> openArtist = null
         }
+    }
+
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        SettingsScreen(onClose = { showSettings = false }, onChangeFolder = { pick.launch(null) })
+        return
     }
 
     // The credits editor takes over the screen while it's open.
@@ -133,7 +141,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                 }
                 if (Library.treeUri != null) {
                     IconBtn(Icons.Filled.Refresh, "Rescan music folder") { scope.launch { Library.scan(ctx, force = true) } }
-                    IconBtn(Icons.Filled.FolderOpen, "Choose a different music folder") { pick.launch(null) }
+                    IconBtn(Icons.Filled.Settings, "Settings") { showSettings = true }
                 }
             },
         )
@@ -174,7 +182,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                     }
                     items(artistAlbums, key = { it.key }) { al ->
-                        StripeRow(Pal.Blue, al.title, listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), { openAlbum = al.key })
+                        StripeRow(Pal.Blue, al.title, listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), { openAlbum = al.key }, leading = { Thumb(al.tracks.first()) })
                     }
                 }
             }
@@ -202,7 +210,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         }
                         when (section) {
                             "albums" -> items(albums, key = { it.key }) { al ->
-                                StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key })
+                                StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key }, leading = { Thumb(al.tracks.first()) })
                             }
                             "artists" -> items(artists, key = { it.first }) { (name, list) ->
                                 StripeRow(Pal.Green, name, "${list.size} songs", { openArtist = name })
@@ -232,6 +240,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                         if (Library.needsCredits(t)) Pal.Amber else Pal.Border, t.title, sub,
                                         onClick = { Library.play(c, songs, i); onOpenNow() },
                                         onLongClick = { editUri = t.uri },
+                                        leading = { Thumb(t) },
                                         trailing = { IconBtn(Icons.Filled.Edit, "Fix credits for ${t.title}", 22.dp) { editUri = t.uri } },
                                     )
                                 }
@@ -274,6 +283,8 @@ private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
+            Thumb(al.tracks.first(), 160.dp)
+            Spacer(Modifier.height(10.dp))
             Cond(al.title, 30.sp, color = Pal.Ink, maxLines = 2)
             Body(al.artist, 18.sp, maxLines = 1)
             Body(listOfNotNull(al.year.ifBlank { null }, "${al.tracks.size} tracks").joinToString(" · "), 15.sp, color = Pal.Blue)
@@ -290,6 +301,7 @@ private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit) {
                 (if (t.trackNo > 0) "${t.trackNo}. " else "") + t.title,
                 listOfNotNull(if (t.shownArtist != al.artist) t.shownArtist else null, if (t.durationMs > 0) fmt(t.durationMs) else null).joinToString(" · "),
                 { Library.play(c, al.tracks, i); onOpenNow() },
+                leading = { Thumb(t, 48.dp) },
             )
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -442,5 +454,47 @@ private fun SuggestionPanel(sg: Suggestion, onIgnore: () -> Unit, onPlay: () -> 
             DButton(onIgnore, Modifier.weight(1f), minHeight = 48.dp) { Cond("Not a name, ignore", 17.sp) }
         }
         if (done.isNotEmpty()) Body(done, 14.sp, Modifier.padding(top = 8.dp), color = Pal.Ink)
+    }
+}
+
+@Composable
+private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
+    val ctx = LocalContext.current
+    val version = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+    }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Settings", left = { IconBtn(Icons.Filled.ArrowBack, "Back", onClick = onClose) })
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                Panel(Pal.Blue) {
+                    Cond("Music folder", 21.sp, color = Pal.Ink)
+                    Body(Library.folderName().ifBlank { "Not chosen yet" }, 16.sp, Modifier.padding(vertical = 6.dp), color = Pal.Ink)
+                    DButton(onChangeFolder, Modifier.fillMaxWidth(), minHeight = 48.dp) {
+                        Ic(Icons.Filled.FolderOpen, 22.dp); Cond("Choose a different folder", 18.sp)
+                    }
+                }
+                Panel(Pal.Ink) {
+                    Cond("Artwork corners", 21.sp, color = Pal.Ink)
+                    Body("Slight rounding keeps details in the corners of your covers.", 14.sp, Modifier.padding(vertical = 6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Square", 1 to "Slight", 2 to "Round").forEach { (v, label) ->
+                            Chip(label, Hub.artCorners == v, Modifier.weight(1f)) { Hub.artCorners = v; Hub.save(ctx) }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Library.tracks.take(4).forEach { Thumb(it, 64.dp) }
+                    }
+                }
+                Panel(Pal.Green) {
+                    Cond("Seek bar", 21.sp, color = Pal.Ink)
+                    Spacer(Modifier.height(6.dp))
+                    Chip("Vibrate on speed change", Hub.vibrate, Modifier.fillMaxWidth()) { Hub.vibrate = !Hub.vibrate; Hub.save(ctx) }
+                }
+                Body("Dash Buddy $version", 13.sp, Modifier.padding(top = 8.dp, bottom = 24.dp))
+            }
+        }
     }
 }
