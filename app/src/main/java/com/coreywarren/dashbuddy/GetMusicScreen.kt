@@ -178,7 +178,7 @@ fun GetMusicScreen() {
                         }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) { Cond("Open Dash Buddy's settings", 19.sp) }
                     }
                 }
-                if (YtImport.working) {
+                if (YtImport.working && !(view != null && YtImport.viewLoading)) {
                     Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(22.dp), color = Pal.Ink, strokeWidth = 3.dp)
                         Spacer(Modifier.width(10.dp))
@@ -195,10 +195,17 @@ fun GetMusicScreen() {
                         Column(Modifier.padding(start = if (view.cover.isNotBlank()) 14.dp else 0.dp)) {
                             Cond(view.title.ifBlank { "Songs" }, 24.sp, color = Pal.Ink, maxLines = 3)
                             if (view.artist.isNotBlank()) Body(view.artist, 16.sp, maxLines = 1)
-                            Body("${view.entries.size} songs", 15.sp, color = Pal.Blue)
+                            if (view.entries.isNotEmpty()) Body("${view.entries.size} songs", 15.sp, color = Pal.Blue)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    if (YtImport.viewLoading) {
+                        Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(22.dp), color = Pal.Ink, strokeWidth = 3.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Body("Loading songs…", 16.sp, color = Pal.Ink)
+                        }
+                    }
                     SectionLabel("Save into folder")
                     TextBox(YtImport.folderName, { YtImport.folderName = it }, "Folder name")
                     val chosen = view.entries.count { YtImport.skip[it.id] != true }
@@ -211,7 +218,7 @@ fun GetMusicScreen() {
                     }
                     Spacer(Modifier.height(10.dp))
                     val waiting = view.entries.count { YtImport.skip[it.id] != true && YtImport.state[it.id].let { s -> s == null || s == ItemState.Failed } }
-                    DButton({ download() }, Modifier.fillMaxWidth(), bg = Pal.Red, fg = Pal.White, border = Pal.Red, minHeight = 60.dp) {
+                    if (!YtImport.viewLoading) DButton({ download() }, Modifier.fillMaxWidth(), bg = Pal.Red, fg = Pal.White, border = Pal.Red, minHeight = 60.dp) {
                         Ic(Icons.Filled.Download, 26.dp)
                         Cond(if (waiting == 0) "All added" else "Download $waiting songs", 22.sp)
                     }

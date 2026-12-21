@@ -59,6 +59,11 @@ object YtImport {
     var query by mutableStateOf("")
     var kind by mutableStateOf("albums")
     val hits = mutableStateListOf<YtHit>()
+    private val hitEntries = HashMap<String, YtEntry>()
+    /** Albums and playlists already opened, so going back to one is instant. */
+    private val opened = HashMap<String, YtCollection>()
+    var viewLoading by mutableStateOf(false)
+        private set
     var view by mutableStateOf<YtCollection?>(null)
     var folderName by mutableStateOf("")
     val skip = mutableStateMapOf<String, Boolean>()
@@ -128,6 +133,11 @@ object YtImport {
         ui { ytdlpVersion = v }
     }
 
+    // Keeps YouTube's player code and solved challenges between runs, which makes later runs much faster.
+    private fun addCache(ctx: Context, req: YoutubeDLRequest) {
+        req.addOption("--cache-dir", File(ctx.cacheDir, "yt-dlp-cache").apply { mkdirs() }.path)
+    }
+
     // yt-dlp needs a JavaScript engine for YouTube. We ship QuickJS as a native file.
     private fun addJs(ctx: Context, req: YoutubeDLRequest) {
         if (!jsOk) return
@@ -143,18 +153,18 @@ object YtImport {
         processId: String?,
         cb: ((Float, Long, String) -> Unit)?,
     ): YoutubeDLResponse {
-        val req = build().also { addJs(ctx, it) }
+        val req = build().also { addCache(ctx, it); addJs(ctx, it) }
         return try {
             YoutubeDL.getInstance().execute(req, processId, false, cb)
         } catch (e: Exception) {
             if (jsOk && e.message.orEmpty().contains("no such option", true)) {
                 jsOk = false
-                YoutubeDL.getInstance().execute(build(), processId, false, cb)
+                YoutubeDL.getInstance().execute(build().also { addCache(ctx, it) }, processId, false, cb)
             } else throw e
         }
     }
 
-    private fun json(ctx: Context, target: String, limit: Int? = null): JSONObject {
+    private fun json(ctx: Context, target: String, limit: Int? = null, pid: String? = null): JSONObject {
         val out = run(ctx, {
             YoutubeDLRequest(target).apply {
                 addOption("--flat-playlist")
@@ -162,7 +172,7 @@ object YtImport {
                 addOption("--no-warnings")
                 if (limit != null) addOption("--playlist-end", limit.toString())
             }
-        }, null, null).out
+        }, pid, null).out
         return JSONObject(out)
     }
 
@@ -183,18 +193,24 @@ object YtImport {
 
     // ---------- looking things up ----------
 
-    private fun lookup(ctx: Context, label: String, block: suspend () -> Unit) {
-        if (working) return
+    private var gen = 0
+    private fun lookupPid(g: Int) = "lookup-$g"
+
+    /** Runs a search or album lookup. A newer one replaces an older one that's still running. */
+    private fun lookup(ctx: Context, label: String, block: suspend (pid: String, isCurrent: () -> Boolean) -> Unit) {
+        val my = ++gen
+        runCatching { YoutubeDL.getInstance().destroyProcessById(lookupPid(my - 1)) }
         working = true; workingText = label; say("")
         scope.launch {
+            val current = { my == gen }
             try {
                 ensureReady(ctx)
-                ui { workingText = label }
-                block()
+                if (current()) ui { workingText = label }
+                block(lookupPid(my), current)
             } catch (e: Exception) {
-                ui { say(friendly(e), error = true) }
+                if (current()) ui { say(friendly(e), error = true) }
             } finally {
-                ui { working = false }
+                ui { if (my == gen) working = false }
             }
         }
     }
@@ -205,8 +221,9 @@ object YtImport {
         if (q.isEmpty()) return
         val section = when (kind) { "songs" -> "songs"; "playlists" -> "community+playlists"; else -> "albums" }
         val target = "https://music.youtube.com/search?q=" + URLEncoder.encode(q, "UTF-8") + "#" + section
-        lookup(ctx, "Searching…") {
-            val o = json(ctx, target, limit = 30)
+        hits.clear()
+        lookup(ctx, "Searching…") { pid, current ->
+            val o = json(ctx, target, limit = 30, pid = pid)
             val arr = o.optJSONArray("entries")
             val found = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }.mapNotNull { e ->
                 val u = clean(e.optString("url")).ifEmpty { clean(e.optString("webpage_url")) }
@@ -214,7 +231,12 @@ object YtImport {
                 if (u.isEmpty() || t.isEmpty()) null
                 else YtHit(u, t, artistOf(e), thumbOf(e), u.contains("watch?v=") || u.contains("youtu.be/"))
             }
-            ui {
+            val ids = HashMap<String, YtEntry>()
+            (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }.forEach { e ->
+                toEntry(e)?.let { en -> ids[clean(e.optString("url"))] = en }
+            }
+            if (current()) ui {
+                hitEntries.clear(); hitEntries.putAll(ids)
                 hits.clear(); hits.addAll(found)
                 if (found.isEmpty()) say("Nothing found.")
             }
@@ -242,31 +264,63 @@ object YtImport {
     }
 
     /** Opens an album, playlist or song link and shows its songs. */
-    fun openLink(ctx: Context, link: String = url) {
+    fun openLink(ctx: Context, link: String = url, placeholder: YtCollection? = null) {
         val raw = link.trim()
         if (raw.isEmpty()) return
-        lookup(ctx, "Finding songs…") {
-            val target = normalize(raw)
-            val o = json(ctx, target, limit = if (target.contains("list=RD")) 50 else null)
-            val arr = o.optJSONArray("entries")
-            val entries = if (arr != null) {
-                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { toEntry(it) }
-            } else listOfNotNull(toEntry(o))
-            val title = clean(o.optString("title")).removePrefix("Album - ").ifEmpty { entries.firstOrNull()?.title.orEmpty() }
-            val c = YtCollection(target, title, artistOf(o), thumbOf(o), entries)
-            ui {
-                if (entries.isEmpty()) {
-                    say("No songs found. It may be private or empty.", error = true)
-                } else {
-                    skip.clear()
-                    folderName = safeFolder(if (arr != null) title else "YouTube").ifBlank { "YouTube" }
-                    view = c
+        val target = normalize(raw)
+        opened[target]?.let { showCollection(it, isList = it.entries.size > 1 || target.contains("list=")); return }
+        // Show the album straight away (title and cover from the search), then fill in its songs.
+        if (placeholder != null) { skip.clear(); folderName = safeFolder(placeholder.title); view = placeholder; viewLoading = true }
+        lookup(ctx, "Finding songs…") { pid, current ->
+            try {
+                val o = json(ctx, target, limit = if (target.contains("list=RD")) 50 else null, pid = pid)
+                val arr = o.optJSONArray("entries")
+                val entries = if (arr != null) {
+                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { toEntry(it) }
+                } else listOfNotNull(toEntry(o))
+                val title = clean(o.optString("title")).removePrefix("Album - ")
+                    .ifEmpty { placeholder?.title ?: entries.firstOrNull()?.title.orEmpty() }
+                val c = YtCollection(
+                    target, title, artistOf(o).ifEmpty { placeholder?.artist.orEmpty() },
+                    thumbOf(o).ifEmpty { placeholder?.cover.orEmpty() }, entries,
+                )
+                if (!current()) return@lookup
+                ui {
+                    if (entries.isEmpty()) {
+                        say("No songs found. It may be private or empty.", error = true)
+                        if (placeholder != null) view = null
+                    } else {
+                        opened[target] = c
+                        // If you went back while it loaded, keep it ready but don't jump back into it.
+                        val stillWanted = placeholder == null || view?.url == placeholder.url
+                        if (stillWanted) showCollection(c, isList = arr != null)
+                    }
                 }
+            } finally {
+                if (current()) ui { viewLoading = false }
             }
         }
     }
 
-    fun openHit(ctx: Context, h: YtHit) = openLink(ctx, h.url)
+    private fun showCollection(c: YtCollection, isList: Boolean) {
+        skip.clear()
+        folderName = safeFolder(if (isList) c.title else "YouTube").ifBlank { "YouTube" }
+        view = c
+        viewLoading = false
+    }
+
+    /** Opens a search result. Songs open instantly; albums and playlists load their song list. */
+    fun openHit(ctx: Context, h: YtHit) {
+        if (h.isSong) {
+            val e = hitEntries[h.url] ?: Regex("""[?&]v=([\w-]{6,})""").find(h.url)?.groupValues?.get(1)
+                ?.let { YtEntry(it, h.title, h.sub, 0) }
+            if (e != null) {
+                showCollection(YtCollection(h.url, h.title, h.sub, h.thumb, listOf(e)), isList = false)
+                return
+            }
+        }
+        openLink(ctx, h.url, placeholder = YtCollection(h.url, h.title, h.sub, h.thumb, emptyList()))
+    }
 
     /** A link shared to Dash Buddy opens Get music and loads it. */
     fun openWith(ctx: Context, text: String?) {
