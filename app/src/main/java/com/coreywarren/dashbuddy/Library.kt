@@ -125,7 +125,7 @@ object Library {
         ignoredNames = readList(p.getString("ignoredNames", null)).toSet()
         if (f.exists()) runCatching {
             val arr = JSONArray(f.readText())
-            rawTracks = (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
+            rawTracks = (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }.filter { isSong(it) }
             refreshCredits()
             status = "${tracks.size} tracks"
         }
@@ -228,7 +228,7 @@ object Library {
                     gone[t.fp]?.firstOrNull()?.let { old -> rekey(ctx, old.uri, t.uri) }
                 }
             }
-            rawTracks = result
+            rawTracks = result.filter { isSong(it) }
             refreshCredits()
             lastScan = SystemClock.elapsedRealtime()
             status = "${result.size} tracks"
@@ -244,8 +244,15 @@ object Library {
 
     private class Raw(val uri: Uri, val name: String, val modified: Long, val size: Long)
 
+    /** Playlist files are labelled as audio by Android but aren't songs; the player can't open them. */
+    private val notSongs = setOf("m3u", "m3u8", "pls", "cue", "xspf", "wpl", "lrc")
+    private fun isPlaylistFile(name: String, mime: String) =
+        name.substringAfterLast('.', "").lowercase() in notSongs || mime.contains("mpegurl") || mime.contains("scpls")
     private fun isAudio(name: String, mime: String) =
-        mime.startsWith("audio/") || mime == "application/ogg" || name.substringAfterLast('.', "").lowercase() in audioExt
+        !isPlaylistFile(name, mime) &&
+            (mime.startsWith("audio/") || mime == "application/ogg" || name.substringAfterLast('.', "").lowercase() in audioExt)
+    /** Also drops playlist files that an older version put in the library cache. */
+    fun isSong(t: Track) = !isPlaylistFile(t.name, "")
 
     private fun rawForFile(ctx: Context, uri: Uri): Raw? = runCatching {
         ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -533,6 +540,14 @@ object Library {
         val direct = PlaybackService.current
         val cc: androidx.media3.common.Player = direct ?: c ?: run { DebugLog.log("ui", "play ignored: no player"); return }
         if (list.isEmpty()) return
+        val bad = list.count { !isSong(it) }
+        if (bad > 0) {
+            DebugLog.log("ui", "skipping $bad non-song files")
+            val keep = list.filter { isSong(it) }
+            if (keep.isEmpty()) return
+            val pick = list.getOrNull(index)?.takeIf { isSong(it) }
+            return play(c, keep, pick?.let { keep.indexOf(it) } ?: 0, shuffle)
+        }
         Hub.exitLoop()
         cc.shuffleModeEnabled = false
         val start = index.coerceIn(0, list.size - 1)
