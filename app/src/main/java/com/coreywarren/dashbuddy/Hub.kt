@@ -37,6 +37,9 @@ object Hub {
 
     /** Mini player progress colour: 0 = blue, 1 = red, 2 = black, 3 = green. */
     var barColor by mutableIntStateOf(0)
+
+    /** Colour Now Playing's buttons from the song's cover art. */
+    var coverTheme by mutableStateOf(true)
     fun barColorValue() = when (barColor) { 1 -> Pal.Red; 2 -> Pal.Ink; 3 -> Pal.Green; else -> Pal.Blue }
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
@@ -96,6 +99,7 @@ object Hub {
         artCorners = p.getInt("artCorners", 1)
         albumTarget = p.getInt("albumTarget", 0)
         barColor = p.getInt("barColor", 0)
+        coverTheme = p.getBoolean("coverTheme", true)
     }
 
     fun save(ctx: Context) {
@@ -105,6 +109,7 @@ object Hub {
             .putInt("artCorners", artCorners)
             .putInt("albumTarget", albumTarget)
             .putInt("barColor", barColor)
+            .putBoolean("coverTheme", coverTheme)
             .apply()
     }
 }

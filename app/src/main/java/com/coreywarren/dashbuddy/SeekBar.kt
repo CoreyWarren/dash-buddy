@@ -80,6 +80,7 @@ fun PrecisionSeekBar(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
+    val songTheme = LocalSongTheme.current
     val tm = rememberTextMeasurer()
     var dragging by remember { mutableStateOf(false) }
     var dragPos by remember { mutableLongStateOf(0L) }
@@ -163,8 +164,10 @@ fun PrecisionSeekBar(
                 val x2 = padPx + (rangeEnd.toFloat() / duration).coerceIn(0f, 1f) * trackW
                 if (x2 > x1) drawRect(Pal.Range, Offset(x1, cy - 11.dp.toPx()), Size(x2 - x1, 22.dp.toPx()))
             }
-            // played part
-            drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5), CornerRadius(r5))
+            // played part (in the cover's colours when themed)
+            val played = Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5)
+            if (songTheme != null) drawRoundRect(songTheme.brush(songTheme.line(), size.width), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            else drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), played, CornerRadius(r5))
             // A and B markers
             fun marker(ms: Long, color: Color, label: String) {
                 if (duration <= 0) return

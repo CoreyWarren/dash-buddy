@@ -9,7 +9,7 @@ Ideas we've agreed are worth building, roughly in order.
 4. **Get music: new files** – the old Inbox idea: show new songs in Download (or Seal's folder), tag them and move them into the library in one step.
 
 ## Ideas to build next (added Dec 21)
-- **Song themes from cover art** – buttons, seek bar and accents take their colours from the album cover, as smooth animated gradients that shift when the song changes. Customisable: pick your own colours or gradient, set per song or per album, or turn it off.
+- **Song themes from cover art** (first version in 0.1.40: three cover colours per song, moving gradient on Now Playing buttons and seek bar, on/off in Settings; still to do: custom colours, per album/per song choices) – buttons, seek bar and accents take their colours from the album cover, as smooth animated gradients that shift when the song changes. Customisable: pick your own colours or gradient, set per song or per album, or turn it off.
 - **Custom playheads** – choose the seek-bar needle per song: spinning triangle, star, square, a little CD that spins while playing, and more.
 
 ## Watch

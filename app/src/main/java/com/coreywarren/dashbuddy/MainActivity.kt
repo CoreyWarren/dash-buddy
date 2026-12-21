@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
         LoopStore.init(this)
         Stats.init(this)
         History.init(this)
+        ThemeStore.init(this)
         Credits.init(this)
         Library.init(this)
         handleIntent(intent)
@@ -287,41 +288,51 @@ fun App(c: MediaController?) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
-            // While Now Playing is open, the screen you came from stays loaded underneath it, so
-            // swiping Now Playing down fades it away to reveal that screen exactly as you left it.
+            // While Now Playing is open, the screen you came from (and the mini player) stay loaded
+            // underneath it, so swiping Now Playing down reveals them exactly as they were.
             val holder = rememberSaveableStateHolder()
             val owner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
-            // The screen underneath must not react to Back while it's covered.
+            // Screens underneath must not react to Back while they're covered.
             val deaf = remember(owner) {
                 object : androidx.activity.OnBackPressedDispatcherOwner {
                     override val onBackPressedDispatcher = androidx.activity.OnBackPressedDispatcher()
                     override val lifecycle: androidx.lifecycle.Lifecycle get() = owner!!.lifecycle
                 }
             }
-            for (t in Tab.entries) {
-                val visible = t == tab
-                val under = tab == Tab.Now && t == prevTab
-                if (!visible && !under) continue
-                androidx.compose.runtime.key(t) {
-                    // Now Playing paints its own background inside the part that slides and fades,
-                    // so the screen underneath shows through as you swipe it away.
-                    Box(Modifier.fillMaxSize().zIndex(if (visible) 1f else 0f).then(if (t == Tab.Now) Modifier else Modifier.background(Pal.White))) {
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides (if (visible) owner!! else deaf),
-                        ) {
-                            holder.SaveableStateProvider(t.name) {
-                                when (t) {
-                                    Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
-                                    Tab.Now -> NowPlayingScreen(c, s, onBack = { tab = prevTab })
-                                    Tab.Get -> GetMusicScreen(c)
+            val nowOpen = tab == Tab.Now
+            Column(Modifier.fillMaxSize().background(Pal.White)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    for (t in listOf(Tab.Library, Tab.Get)) {
+                        val visible = t == tab
+                        val under = nowOpen && t == prevTab
+                        if (!visible && !under) continue
+                        androidx.compose.runtime.key(t) {
+                            Box(Modifier.fillMaxSize().zIndex(if (visible) 1f else 0f).background(Pal.White)) {
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides (if (visible) owner!! else deaf),
+                                ) {
+                                    holder.SaveableStateProvider(t.name) {
+                                        when (t) {
+                                            Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
+                                            else -> GetMusicScreen(c)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                if (s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
+            }
+            // Now Playing sits on top of everything above the tabs, mini player included.
+            if (nowOpen) androidx.compose.runtime.key(Tab.Now) {
+                Box(Modifier.fillMaxSize().zIndex(2f)) {
+                    holder.SaveableStateProvider(Tab.Now.name) {
+                        NowPlayingScreen(c, s, onBack = { tab = prevTab })
+                    }
+                }
             }
         }
-        if (tab != Tab.Now && s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
         if (!(landscape && tab == Tab.Now)) BottomNav(tab) { tab = it }
     }
     BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) {

@@ -35,11 +35,21 @@ import kotlin.math.abs
  * Places that use vertical drags themselves (the seek bar, the fine-adjust pads) are marked with
  * [PullDownState.exclude] and are left alone.
  */
-class PullDownState {
+class PullDownState(startHidden: Boolean = false) {
     internal val zones = mutableStateListOf<LayoutCoordinates>()
     internal var root: LayoutCoordinates? = null
     /** How far the page is pulled down, in pixels. Read only while drawing, so following the finger is cheap. */
-    internal var offset by androidx.compose.runtime.mutableFloatStateOf(0f)
+    internal var offset by androidx.compose.runtime.mutableFloatStateOf(if (startHidden) 100_000f else 0f)
+
+    /** Slides the page up from the bottom (under half a second), e.g. after tapping the mini player. */
+    suspend fun enter() {
+        while (root == null) androidx.compose.runtime.withFrameNanos { }
+        val h = (root?.size?.height ?: 2000).toFloat()
+        offset = h
+        androidx.compose.animation.core.animate(
+            h, 0f, animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        ) { v, _ -> offset = v }
+    }
     internal var settling: kotlinx.coroutines.Job? = null
 
     /** Marks an area that keeps its own vertical drags. */
@@ -59,7 +69,7 @@ class PullDownState {
 }
 
 @Composable
-fun rememberPullDown() = remember { PullDownState() }
+fun rememberPullDown(startHidden: Boolean = false) = remember { PullDownState(startHidden) }
 
 fun Modifier.pullDownToClose(
     state: PullDownState,
@@ -73,8 +83,8 @@ fun Modifier.pullDownToClose(
     val close by rememberUpdatedState(onClose)
     val on by rememberUpdatedState(enabled)
     val farPx = with(density) { 120.dp.toPx() }
-    val stillPx = with(density) { 120.dp.toPx() } // moving up faster than this (per second) sends it home
-    val throwPx = with(density) { 700.dp.toPx() } // moving down faster than this closes it
+    val stillPx = with(density) { 250.dp.toPx() } // moving up faster than this (per second) sends it home
+    val throwPx = with(density) { 300.dp.toPx() } // moving down faster than this closes it
     this
         .onGloballyPositioned { state.root = it }
         .graphicsLayer {
@@ -128,11 +138,12 @@ fun Modifier.pullDownToClose(
                     // - otherwise, where the page would coast to decides: past 40% of the screen
                     //   it closes, above that it goes back up. So a slow drag that ends low on the
                     //   screen closes, and one that ends near the top goes back.
-                    val coast = state.offset + v * 0.12f
+                    // Leans towards putting it away: a modest pull or any real downward throw closes it.
+                    val coast = state.offset + v * 0.2f
                     val go = when {
                         v < -stillPx -> false
                         v > throwPx -> true
-                        else -> coast > height * 0.4f
+                        else -> coast > height * 0.2f
                     }
                     DebugLog.log("ui", "swipe down released: pulled=${state.offset.toInt()}px of ${height.toInt()} speed=${v.toInt()}px/s coast=${coast.toInt()} -> " + if (go) "close" else "spring back")
                     state.settling = scope.launch {

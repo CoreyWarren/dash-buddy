@@ -57,12 +57,18 @@ fun DButton(
     val long: (() -> Unit)? = if (onLongClick != null) {
         { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() }
     } else null
+    val theme = LocalSongTheme.current
+    val themed = when {
+        theme == null -> Modifier.background(bg).border(2.dp, border, shape)
+        bg == Pal.Ink -> Modifier.themeFill(theme)
+        bg == Pal.Card -> Modifier.background(Pal.Card).themeWash(theme).themeOutline(theme)
+        else -> Modifier.background(bg).border(2.dp, border, shape)
+    }
     Row(
         modifier
             .heightIn(min = minHeight)
             .clip(shape)
-            .background(bg)
-            .border(2.dp, border, shape)
+            .then(themed)
             .combinedClickable(role = Role.Button, onLongClick = long, onClick = onClick)
             .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp),

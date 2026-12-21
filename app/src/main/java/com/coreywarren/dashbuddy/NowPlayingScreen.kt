@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+
 import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -92,9 +94,19 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
 
-@Suppress("DEPRECATION")
+/** Now Playing, coloured from the song's cover art when that's turned on. */
 @Composable
 fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
+    val colors = if (Hub.coverTheme && s.mediaId.isNotBlank()) ThemeStore.get(s.mediaId) else null
+    val theme = rememberSongTheme(colors)
+    androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme) {
+        NowPlayingContent(c, s, onBack)
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -110,6 +122,8 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val artPick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val ok = s.mediaId.isNotBlank() && runCatching { ArtStore.set(ctx, s.artKey, uri) }.isSuccess
+            // New cover, new colours.
+            if (ok) ThemeStore.clear(s.mediaId)
             say = if (ok) "" else "Couldn't read that picture."
         }
     }
@@ -118,6 +132,14 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
             if (s.mediaId.isBlank()) null
             else runCatching { ArtStore.load(ctx, s.artKey, s.mediaId, 1200)?.asImageBitmap() }.getOrNull()
         }
+    }
+    // Work out this song's cover colours once, the first time it's playing here, and keep them.
+    LaunchedEffect(s.mediaId, art) {
+        val id = s.mediaId
+        val a = art ?: return@LaunchedEffect
+        if (!Hub.coverTheme || id.isBlank() || ThemeStore.get(id) != null) return@LaunchedEffect
+        val found = withContext(Dispatchers.Default) { runCatching { ThemeStore.extract(a.asAndroidBitmap()) }.getOrNull() }
+        if (found != null && s.mediaId == id) ThemeStore.put(id, found)
     }
 
     if (!s.hasItem) {
@@ -131,7 +153,8 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
         return
     }
     // Like YouTube Music: at the top of the page, swipe down anywhere to go back.
-    val pull = rememberPullDown()
+    val pull = rememberPullDown(startHidden = true)
+    LaunchedEffect(Unit) { pull.enter() }
 
     val dur = s.duration
     val pos = s.position

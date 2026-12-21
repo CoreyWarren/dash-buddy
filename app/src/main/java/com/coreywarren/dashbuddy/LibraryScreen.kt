@@ -663,6 +663,11 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Chip("Vibrate on speed change", Hub.vibrate, Modifier.fillMaxWidth()) { Hub.vibrate = !Hub.vibrate; Hub.save(ctx) }
                 }
+                Panel(Pal.Violet) {
+                    Cond("Now Playing colours", 21.sp, color = Pal.Ink)
+                    Spacer(Modifier.height(6.dp))
+                    Chip("Colour buttons from the cover art", Hub.coverTheme, Modifier.fillMaxWidth()) { Hub.coverTheme = !Hub.coverTheme; Hub.save(ctx) }
+                }
                 // Debug log: record 10 seconds of everything, then copy or share it.
                 run {
                     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
