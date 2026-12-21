@@ -615,11 +615,21 @@ private fun SettingsScreen(onClose: () -> Unit, onChangeFolder: () -> Unit) {
                     }
                 }
                 Panel(Pal.Red) {
-                    Cond("Go to album opens in", 21.sp, color = Pal.Ink)
+                    Cond("YouTube Music lookups open in", 21.sp, color = Pal.Ink)
+                    Body("Go to album, More by this artist and Search this song.", 14.sp, Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "Dash Buddy", 1 to "YT Music", 2 to "Browser").forEach { (v, label) ->
                             Chip(label, Hub.albumTarget == v, Modifier.weight(1f)) { Hub.albumTarget = v; Hub.save(ctx) }
+                        }
+                    }
+                }
+                Panel(Hub.barColorValue()) {
+                    Cond("Mini player progress colour", 21.sp, color = Pal.Ink)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Blue", 1 to "Red", 2 to "Black", 3 to "Green").forEach { (v, label) ->
+                            Chip(label, Hub.barColor == v, Modifier.weight(1f)) { Hub.barColor = v; Hub.save(ctx) }
                         }
                     }
                 }

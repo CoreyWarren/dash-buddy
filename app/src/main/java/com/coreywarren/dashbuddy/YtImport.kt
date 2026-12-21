@@ -269,6 +269,27 @@ object YtImport {
     }
 
     /**
+     * Looks something up on YouTube Music where your setting says: inside Dash Buddy,
+     * the YouTube Music app, or the browser.
+     */
+    fun lookUp(ctx: Context, q: String, k: String = "albums") {
+        if (Hub.albumTarget == 0) searchFor(ctx, q, k) else openOutside(ctx, q)
+    }
+
+    private fun openOutside(ctx: Context, q: String) {
+        val link = Uri.parse("https://music.youtube.com/search?q=" + URLEncoder.encode(q, "UTF-8"))
+        val plain = Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Hub.albumTarget == 2) {
+            // Force a browser even if the YouTube Music app is installed.
+            val b = Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            b.selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+            runCatching { ctx.startActivity(b) }.onFailure { runCatching { ctx.startActivity(plain) } }
+        } else {
+            runCatching { ctx.startActivity(plain) }
+        }
+    }
+
+    /**
      * Goes to an album: inside Dash Buddy (opens it directly when the name matches),
      * or in the YouTube Music app or the browser, depending on the setting.
      */

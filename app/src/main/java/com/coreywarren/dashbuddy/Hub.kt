@@ -34,6 +34,10 @@ object Hub {
 
     /** Where "Go to album" opens: 0 = Dash Buddy, 1 = YouTube Music app, 2 = browser. */
     var albumTarget by mutableIntStateOf(0)
+
+    /** Mini player progress colour: 0 = blue, 1 = red, 2 = black, 3 = green. */
+    var barColor by mutableIntStateOf(0)
+    fun barColorValue() = when (barColor) { 1 -> Pal.Red; 2 -> Pal.Ink; 3 -> Pal.Green; else -> Pal.Blue }
     fun thumbRadius() = when (artCorners) { 0 -> 0; 1 -> 4; else -> 10 }
     fun bigRadius() = when (artCorners) { 0 -> 0; 1 -> 6; else -> 16 }
 
@@ -91,6 +95,7 @@ object Hub {
         vibrate = p.getBoolean("vibrate", true)
         artCorners = p.getInt("artCorners", 1)
         albumTarget = p.getInt("albumTarget", 0)
+        barColor = p.getInt("barColor", 0)
     }
 
     fun save(ctx: Context) {
@@ -99,6 +104,7 @@ object Hub {
             .putBoolean("ciEvery", ciEvery).putBoolean("vibrate", vibrate)
             .putInt("artCorners", artCorners)
             .putInt("albumTarget", albumTarget)
+            .putInt("barColor", barColor)
             .apply()
     }
 }

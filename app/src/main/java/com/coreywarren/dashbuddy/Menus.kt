@@ -159,9 +159,9 @@ fun SongMenu(
         if (artist.isNotBlank()) add(MenuItem("Go to artist · $artist", Icons.Filled.Person) { LibNav.showArtist(t.groupArtist) })
         if (onFixCredits != null) add(MenuItem("Fix credits", Icons.Filled.Edit, onClick = onFixCredits))
         if (t.album.isNotBlank()) add(MenuItem("Album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.goToAlbum(ctx, artist, t.album) })
-        else if (artist.isNotBlank()) add(MenuItem("Find its album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.searchFor(ctx, "$artist ${t.title}") })
-        if (artist.isNotBlank()) add(MenuItem("More by $artist on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.searchFor(ctx, artist) })
-        add(MenuItem("Search this song on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.searchFor(ctx, listOf(artist, t.title).filter { it.isNotBlank() }.joinToString(" "), "songs") })
+        else if (artist.isNotBlank()) add(MenuItem("Find its album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.lookUp(ctx, "$artist ${t.title}") })
+        if (artist.isNotBlank()) add(MenuItem("More by $artist on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, artist) })
+        add(MenuItem("Search this song on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, listOf(artist, t.title).filter { it.isNotBlank() }.joinToString(" "), "songs") })
     }
     // Items that open a dialog of their own keep the menu from closing first.
     ActionMenu(t.title, t.shownArtist + if (t.album.isNotBlank()) " · ${t.album}" else "", onDismiss = {
@@ -182,7 +182,7 @@ fun AlbumMenu(al: Album, c: MediaController?, onDismiss: () -> Unit, onOpenNow: 
         if (al.title != "Unknown album") add(MenuItem("Album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) {
             YtImport.goToAlbum(ctx, if (al.artist == "Unknown artist") "" else al.artist, al.title)
         })
-        if (al.artist != "Unknown artist") add(MenuItem("More by ${al.artist} on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.searchFor(ctx, al.artist) })
+        if (al.artist != "Unknown artist") add(MenuItem("More by ${al.artist} on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, al.artist) })
     }
     ActionMenu(al.title, "${al.artist} · ${al.tracks.size} songs", { if (!addTo) onDismiss() }, items, leading = { Thumb(al.tracks.first(), 56.dp) })
 }
@@ -197,7 +197,7 @@ fun ArtistMenu(name: String, tracks: List<Track>, c: MediaController?, onDismiss
     val items = buildList {
         if (showOpen) add(MenuItem("Open artist", Icons.Filled.Person) { LibNav.showArtist(name) })
         addAll(listActions(c, ordered, { addTo = true }, onOpenNow))
-        if (name != "Unknown artist") add(MenuItem("$name on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.searchFor(ctx, name) })
+        if (name != "Unknown artist") add(MenuItem("$name on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, name) })
     }
     ActionMenu(name, "${tracks.size} songs", { if (!addTo) onDismiss() }, items)
 }
