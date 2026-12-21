@@ -601,7 +601,7 @@ fun SearchScreen(c: MediaController?, onOpenNow: () -> Unit, onFixCredits: (Stri
                         Pal.Green, highlight(name, q), AnnotatedString("${list.size} songs"),
                         onClick = { keepQuery(); Search.open = false; LibNav.showArtist(name) },
                         onLong = { artistMenu = name },
-                        leading = { Icon(Icons.Filled.Person, null, Modifier.size(40.dp), tint = Pal.Green) },
+                        leading = { ArtistCovers(list) },
                     )
                 }
             }

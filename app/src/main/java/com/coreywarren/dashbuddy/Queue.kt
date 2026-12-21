@@ -168,6 +168,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
     val n = cc?.mediaItemCount ?: 0
     val cur = cc?.currentMediaItemIndex ?: 0
     var showPlayed by rememberSaveable { mutableStateOf(false) }
+    val byId = remember(Library.tracks) { Library.tracks.associateBy { it.uri } }
     var historyMenu by remember { mutableStateOf<String?>(null) }
     val historyRows = remember(History.list, Library.tracks) { History.tracks(Library.tracks) }
     historyMenu?.let { u -> Library.tracks.firstOrNull { it.uri == u }?.let { t -> SongMenu(t, c, onDismiss = { historyMenu = null }, onFixCredits = null) } }
@@ -223,7 +224,8 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
             item {
                 SectionLabel("Now playing")
                 val m = cc.getMediaItemAt(cur).mediaMetadata
-                StripeRow(Pal.Red, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), onClick = {})
+                StripeRow(Pal.Red, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), onClick = {},
+                    leading = { byId[cc.getMediaItemAt(cur).mediaId]?.let { Thumb(it, 44.dp) } })
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Up next · ${n - cur - 1}", Modifier.weight(1f))
                     if (n - cur - 1 > 0) DButton({ cc.removeMediaItems(cur + 1, n) }, minHeight = 40.dp) { Cond("Clear", 16.sp) }
@@ -258,6 +260,7 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
                             m.title?.toString().orEmpty(),
                             m.artist?.toString().orEmpty(),
                             onClick = { cc.seekTo(i, 0); cc.play() },
+                            leading = { byId[cc.getMediaItemAt(i).mediaId]?.let { Thumb(it, 44.dp) } },
                             trailing = {
                                 // Drag handle: hold and move up or down to reorder.
                                 Box(
@@ -340,7 +343,12 @@ fun QueueSheet(c: MediaController?, s: PState, open: Boolean, onOpenChange: (Boo
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Line))
                 Box(Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally).size(width = 44.dp, height = 5.dp).background(Pal.Border, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = Pal.Ink)
+                    val nextTrack = if (cc != null && nextIdx < cc.mediaItemCount) {
+                        val id = cc.getMediaItemAt(nextIdx).mediaId
+                        Library.tracks.firstOrNull { it.uri == id }
+                    } else null
+                    if (nextTrack != null && !open) Thumb(nextTrack, 40.dp)
+                    else Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = Pal.Ink)
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
                     Cond(if (open) "Queue" else "Up next", 19.sp, color = Pal.Ink)
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))

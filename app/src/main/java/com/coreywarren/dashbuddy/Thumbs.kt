@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.layout.padding
+
+import androidx.compose.ui.zIndex
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -89,5 +93,30 @@ fun Thumb(t: Track, size: Dp = 56.dp) {
     val shape = RoundedCornerShape(Hub.thumbRadius().dp)
     Box(Modifier.size(size).clip(shape).background(Pal.Line)) {
         bmp?.let { Image(it, null, Modifier.size(size), contentScale = ContentScale.Crop) }
+    }
+}
+
+
+/**
+ * Up to three different covers from an artist's songs, overlapping like a small fan, so artists are
+ * easy to recognise at a glance. Each cover loads on its own in the background.
+ */
+@Composable
+fun ArtistCovers(tracks: List<Track>, size: Dp = 48.dp) {
+    val covers = androidx.compose.runtime.remember(tracks) {
+        tracks.distinctBy { it.artKey }.sortedByDescending { t -> tracks.count { it.artKey == t.artKey } }.take(3)
+    }
+    val step = size * 0.42f
+    Box(Modifier.size(width = size + step * (covers.size - 1).coerceAtLeast(0), height = size)) {
+        covers.forEachIndexed { i, t ->
+            Box(
+                Modifier
+                    .padding(start = step * i)
+                    .zIndex((covers.size - i).toFloat())
+                    .clip(RoundedCornerShape(Hub.thumbRadius().dp))
+                    .background(Pal.White)
+                    .padding(1.5.dp)
+            ) { Thumb(t, size - 3.dp) }
+        }
     }
 }
