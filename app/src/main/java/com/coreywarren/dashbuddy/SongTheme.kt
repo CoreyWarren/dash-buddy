@@ -391,19 +391,23 @@ half4 main(float2 xy) {
     float2 r = float2(fbm(p + 3.0 * q + float2(1.7, 9.2) + time * 0.04), fbm(p + 3.0 * q + float2(8.3, 2.8) - time * 0.03));
     float v = fbm(p + 2.6 * r);
     v = clamp((v - 0.18) / 0.62, 0.0, 1.0);
-    half4 col = c0;
-    col = mix(col, c1, smoothstep(cuts.x - soft, cuts.x + soft, v) * step(1.5, count));
-    col = mix(col, c2, smoothstep(cuts.y - soft, cuts.y + soft, v) * step(2.5, count));
-    col = mix(col, c3, smoothstep(cuts.z - soft, cuts.z + soft, v) * step(3.5, count));
-    col = mix(col, c4, smoothstep(cuts.w - soft, cuts.w + soft, v) * step(4.5, count));
-    return half4(col.rgb * alpha, alpha);
+    float3 col = float3(c0.rgb);
+    col = mix(col, float3(c1.rgb), smoothstep(cuts.x - soft, cuts.x + soft, v) * step(1.5, count));
+    col = mix(col, float3(c2.rgb), smoothstep(cuts.y - soft, cuts.y + soft, v) * step(2.5, count));
+    col = mix(col, float3(c3.rgb), smoothstep(cuts.z - soft, cuts.z + soft, v) * step(3.5, count));
+    col = mix(col, float3(c4.rgb), smoothstep(cuts.w - soft, cuts.w + soft, v) * step(4.5, count));
+    return half4(half3(col * alpha), half(alpha));
 }
 """
+
+private var loggedFailure = false
 
 /** One element's window onto the colour field. Null brush on phones older than Android 13. */
 class NoiseBrush {
     private val shader: android.graphics.Shader? =
-        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { android.graphics.RuntimeShader(NOISE_SRC) }.getOrNull() else null
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { android.graphics.RuntimeShader(NOISE_SRC) }
+            .onFailure { if (!loggedFailure) { loggedFailure = true; DebugLog.log("ui", "colour field shader failed, using bands: $it") } }
+            .getOrNull() else null
     val brush: Brush? = shader?.let { androidx.compose.ui.graphics.ShaderBrush(it) }
 
     /** Sets this frame's colours, position and opacity. Returns false if the field isn't available. */
