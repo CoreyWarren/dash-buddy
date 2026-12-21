@@ -4,6 +4,7 @@ A light, car-friendly music player for Android (built for GrapheneOS), for a pho
 
 ## What it does (version 0.1)
 
+- **Add music:** tap + in Library, pick songs or a whole folder, and choose Copy (default), Move or Link. Copy and Move put the files in your music folder; Link reads them from where they are.
 - **Library:** pick one music folder. Albums, Artists and Songs are read from the files' own tags.
 - **Now playing:** large square artwork, big buttons, and a landscape layout for the dash mount.
 - **Precision seek bar:** only the big circle grabs the needle. While dragging, move your finger up or down for slower speeds: 1/3 at 75 dp, 1/8 at 103 dp, 1/15 at 132 dp, 1/25 at 160 dp.

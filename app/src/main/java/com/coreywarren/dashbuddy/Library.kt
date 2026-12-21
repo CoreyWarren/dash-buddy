@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -66,6 +67,13 @@ data class Track(
     }
 }
 
+/** How songs get into the library. */
+enum class AddMode(val label: String, val help: String) {
+    Copy("Copy", "Copies the songs into your Dash Buddy folder. The originals stay where they are."),
+    Move("Move", "Copies the songs into your Dash Buddy folder, then deletes the originals."),
+    Link("Link", "Leaves the songs where they are and adds them to your library from there."),
+}
+
 data class Album(val key: String, val title: String, val artist: String, val year: String, val tracks: List<Track>)
 
 /** The music library: one folder you pick, read with its tags, cached on the phone. */
@@ -79,6 +87,17 @@ object Library {
     var status by mutableStateOf("")
         private set
 
+    var addMode by mutableStateOf(AddMode.Copy)
+        private set
+    var importing by mutableStateOf(false)
+        private set
+    var importStatus by mutableStateOf("")
+        private set
+
+    /** Songs and folders added with "Link": read from where they are. */
+    private var linkedFiles: List<String> = emptyList()
+    private var linkedTrees: List<String> = emptyList()
+
     private var cacheFile: File? = null
     private var lastScan = 0L
 
@@ -87,7 +106,11 @@ object Library {
     fun init(ctx: Context) {
         val f = File(ctx.filesDir, "library.json")
         cacheFile = f
-        treeUri = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).getString("tree", null)?.let(Uri::parse)
+        val p = ctx.getSharedPreferences("dash", Context.MODE_PRIVATE)
+        treeUri = p.getString("tree", null)?.let(Uri::parse)
+        addMode = runCatching { AddMode.valueOf(p.getString("addMode", "Copy")!!) }.getOrDefault(AddMode.Copy)
+        linkedFiles = readList(p.getString("linkedFiles", null))
+        linkedTrees = readList(p.getString("linkedTrees", null))
         if (f.exists()) runCatching {
             val arr = JSONArray(f.readText())
             tracks = (0 until arr.length()).map { Track.fromJson(arr.getJSONObject(it)) }
@@ -104,6 +127,23 @@ object Library {
         ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit().putString("tree", uri.toString()).apply()
         treeUri = uri
         lastScan = 0L
+    }
+
+    private fun readList(json: String?): List<String> = runCatching {
+        val a = JSONArray(json ?: return emptyList())
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    private fun saveLinks(ctx: Context) {
+        ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit()
+            .putString("linkedFiles", JSONArray(linkedFiles).toString())
+            .putString("linkedTrees", JSONArray(linkedTrees).toString())
+            .apply()
+    }
+
+    fun setAddMode(ctx: Context, m: AddMode) {
+        addMode = m
+        ctx.getSharedPreferences("dash", Context.MODE_PRIVATE).edit().putString("addMode", m.name).apply()
     }
 
     fun folderName(): String {
@@ -124,7 +164,12 @@ object Library {
             val result = withContext(Dispatchers.IO) {
                 val raws = ArrayList<Raw>()
                 walk(ctx, tree, DocumentsContract.getTreeDocumentId(tree), raws, 0)
-                raws.map { r ->
+                for (t in linkedTrees) runCatching {
+                    val u = Uri.parse(t)
+                    walk(ctx, u, DocumentsContract.getTreeDocumentId(u), raws, 0)
+                }
+                for (f in linkedFiles) rawForFile(ctx, Uri.parse(f))?.let { raws += it }
+                raws.distinctBy { it.uri.toString() }.map { r ->
                     val o = old[r.uri.toString()]
                     if (o != null && o.modified == r.modified && o.size == r.size) o else read(ctx, r)
                 }
@@ -144,6 +189,183 @@ object Library {
 
     private class Raw(val uri: Uri, val name: String, val modified: Long, val size: Long)
 
+    private fun isAudio(name: String, mime: String) =
+        mime.startsWith("audio/") || mime == "application/ogg" || name.substringAfterLast('.', "").lowercase() in audioExt
+
+    private fun rawForFile(ctx: Context, uri: Uri): Raw? = runCatching {
+        ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sz = c.getColumnIndex(OpenableColumns.SIZE)
+            val lm = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            Raw(
+                uri,
+                if (n >= 0) c.getString(n) ?: "" else "",
+                if (lm >= 0 && !c.isNull(lm)) c.getLong(lm) else 0L,
+                if (sz >= 0 && !c.isNull(sz)) c.getLong(sz) else 0L,
+            )
+        }
+    }.getOrNull()
+
+    private class Child(val docId: String, val name: String, val size: Long, val isDir: Boolean)
+
+    private fun children(ctx: Context, tree: Uri, docId: String): List<Child> {
+        val out = ArrayList<Child>()
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        ctx.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId), cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                out += Child(
+                    c.getString(0) ?: continue, c.getString(1) ?: "",
+                    if (c.isNull(2)) 0L else c.getLong(2),
+                    c.getString(3) == DocumentsContract.Document.MIME_TYPE_DIR,
+                )
+            }
+        }
+        return out
+    }
+
+    /** Copies one file into a folder. Returns false (and removes any partial copy) on failure. */
+    private fun copyInto(ctx: Context, parentDoc: Uri, src: Uri, name: String): Boolean {
+        val cr = ctx.contentResolver
+        // "application/octet-stream" keeps the file name exactly as it is.
+        val dest = runCatching { DocumentsContract.createDocument(cr, parentDoc, "application/octet-stream", name) }.getOrNull()
+            ?: return false
+        return try {
+            val input = cr.openInputStream(src) ?: throw IllegalStateException("no input")
+            input.use { i ->
+                val output = cr.openOutputStream(dest) ?: throw IllegalStateException("no output")
+                output.use { o -> i.copyTo(o, 256 * 1024) }
+            }
+            true
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(cr, dest) }
+            false
+        }
+    }
+
+    private suspend fun say(text: String) = withContext(Dispatchers.Main) { importStatus = text }
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+    /** Adds picked songs to the library by copying, moving or linking them. */
+    suspend fun importFiles(ctx: Context, uris: List<Uri>, mode: AddMode) {
+        val tree = treeUri ?: return
+        if (importing || uris.isEmpty()) return
+        importing = true
+        try {
+            val summary = withContext(Dispatchers.IO) {
+                val picked = uris.mapNotNull { u -> rawForFile(ctx, u) ?: Raw(u, u.lastPathSegment ?: "song", 0L, 0L) }
+                val audio = picked.filter { isAudio(it.name, ctx.contentResolver.getType(it.uri) ?: "") }
+                val notAudio = picked.size - audio.size
+                val extra = if (notAudio > 0) " Ignored ${plural(notAudio, "file")} that aren't audio." else ""
+                if (mode == AddMode.Link) {
+                    audio.forEach { r ->
+                        runCatching { ctx.contentResolver.takePersistableUriPermission(r.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    }
+                    linkedFiles = (linkedFiles + audio.map { it.uri.toString() }).distinct()
+                    saveLinks(ctx)
+                    return@withContext "Linked ${plural(audio.size, "song")}.$extra"
+                }
+                val rootId = DocumentsContract.getTreeDocumentId(tree)
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+                val existing = children(ctx, tree, rootId).filter { !it.isDir }.map { it.name to it.size }.toSet()
+                var done = 0; var skipped = 0; var failed = 0; var notRemoved = 0
+                audio.forEachIndexed { i, r ->
+                    say("${if (mode == AddMode.Move) "Moving" else "Copying"} ${i + 1} of ${audio.size}…")
+                    if ((r.name to r.size) in existing && r.size > 0) { skipped++; return@forEachIndexed }
+                    if (copyInto(ctx, parent, r.uri, r.name)) {
+                        done++
+                        if (mode == AddMode.Move) {
+                            val removed = runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, r.uri) }.getOrDefault(false)
+                            if (!removed) notRemoved++
+                        }
+                    } else failed++
+                }
+                buildString {
+                    append(if (mode == AddMode.Move) "Moved " else "Copied ")
+                    append(plural(done, "song")).append(".")
+                    if (skipped > 0) append(" Skipped ${plural(skipped, "song")} already in your folder.")
+                    if (failed > 0) append(" ${plural(failed, "song")} couldn't be copied.")
+                    if (notRemoved > 0) append(" Couldn't delete ${plural(notRemoved, "original")}, so they were copied instead.")
+                    append(extra)
+                }
+            }
+            importStatus = summary
+        } catch (e: Exception) {
+            importStatus = "Adding music failed: ${e.message ?: "unknown error"}"
+        } finally {
+            importing = false
+        }
+        scan(ctx, force = true)
+    }
+
+    /** Adds every song in a picked folder. Copy and move put them in a folder of the same name. */
+    suspend fun importFolder(ctx: Context, src: Uri, mode: AddMode) {
+        val tree = treeUri ?: return
+        if (importing) return
+        importing = true
+        try {
+            val summary = withContext(Dispatchers.IO) {
+                val srcId = DocumentsContract.getTreeDocumentId(src)
+                val destId = DocumentsContract.getTreeDocumentId(tree)
+                if (srcId == destId || srcId.startsWith("$destId/")) {
+                    return@withContext "That folder is already inside your Dash Buddy folder."
+                }
+                if (mode == AddMode.Link) {
+                    runCatching { ctx.contentResolver.takePersistableUriPermission(src, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    linkedTrees = (linkedTrees + src.toString()).distinct()
+                    saveLinks(ctx)
+                    return@withContext "Linked the folder ${srcId.substringAfterLast('/').substringAfterLast(':')}."
+                }
+                say("Looking for songs…")
+                val raws = ArrayList<Raw>()
+                walk(ctx, src, srcId, raws, 0)
+                if (raws.isEmpty()) return@withContext "No songs found in that folder."
+                val folderName = srcId.substringAfterLast('/').substringAfterLast(':').ifBlank { "Imported" }
+                val existingDir = children(ctx, tree, destId).firstOrNull { it.isDir && it.name == folderName }
+                val subId = existingDir?.docId ?: run {
+                    val made = DocumentsContract.createDocument(
+                        ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, destId),
+                        DocumentsContract.Document.MIME_TYPE_DIR, folderName,
+                    ) ?: return@withContext "Couldn't create the folder $folderName."
+                    DocumentsContract.getDocumentId(made)
+                }
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, subId)
+                val existing = children(ctx, tree, subId).filter { !it.isDir }.map { it.name to it.size }.toSet()
+                var done = 0; var skipped = 0; var failed = 0; var notRemoved = 0
+                raws.forEachIndexed { i, r ->
+                    say("${if (mode == AddMode.Move) "Moving" else "Copying"} ${i + 1} of ${raws.size}…")
+                    if ((r.name to r.size) in existing && r.size > 0) { skipped++; return@forEachIndexed }
+                    if (copyInto(ctx, parent, r.uri, r.name)) {
+                        done++
+                        if (mode == AddMode.Move) {
+                            val removed = runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, r.uri) }.getOrDefault(false)
+                            if (!removed) notRemoved++
+                        }
+                    } else failed++
+                }
+                buildString {
+                    append(if (mode == AddMode.Move) "Moved " else "Copied ")
+                    append(plural(done, "song")).append(" into $folderName.")
+                    if (skipped > 0) append(" Skipped ${plural(skipped, "song")} already there.")
+                    if (failed > 0) append(" ${plural(failed, "song")} couldn't be copied.")
+                    if (notRemoved > 0) append(" Couldn't delete ${plural(notRemoved, "original")}, so they were copied instead.")
+                }
+            }
+            importStatus = summary
+        } catch (e: Exception) {
+            importStatus = "Adding music failed: ${e.message ?: "unknown error"}"
+        } finally {
+            importing = false
+        }
+        scan(ctx, force = true)
+    }
+
     private fun walk(ctx: Context, tree: Uri, docId: String, out: MutableList<Raw>, depth: Int) {
         if (depth > 12) return
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
@@ -161,7 +383,7 @@ object Library {
                 val mime = c.getString(2) ?: ""
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                     if (!name.startsWith(".")) walk(ctx, tree, id, out, depth + 1)
-                } else if (mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase() in audioExt) {
+                } else if (isAudio(name, mime)) {
                     out += Raw(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, c.getLong(3), c.getLong(4))
                 }
             }

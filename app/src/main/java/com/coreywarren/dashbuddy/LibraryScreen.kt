@@ -15,7 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,6 +54,15 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     }
     LaunchedEffect(Library.treeUri) { Library.scan(ctx) }
 
+    // Adding music: pick songs or a whole folder, then copy, move or link them.
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { Library.importFiles(ctx, uris, Library.addMode) }
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch { Library.importFolder(ctx, uri, Library.addMode) }
+    }
+
     var section by rememberSaveable { mutableStateOf("albums") }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
@@ -75,6 +88,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                 if (inDetail) IconBtn(Icons.Filled.ArrowBack, "Back") { if (openAlbum != null) openAlbum = null else openArtist = null }
             },
             right = {
+                if (Library.treeUri != null && !inDetail) {
+                    IconBtn(Icons.Filled.Add, "Add music") { showAdd = !showAdd }
+                }
                 if (Library.treeUri != null) {
                     IconBtn(Icons.Filled.Refresh, "Rescan music folder") { scope.launch { Library.scan(ctx, force = true) } }
                     IconBtn(Icons.Filled.FolderOpen, "Choose a different music folder") { pick.launch(null) }
@@ -134,10 +150,15 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                         Library.folderName().let { if (it.isNotBlank()) "$it · " else "" } + Library.status,
                         14.sp, Modifier.padding(vertical = 8.dp), maxLines = 1,
                     )
-                    if (tracks.isEmpty() && !Library.scanning) {
-                        Body("No songs found in this folder yet. Copy some music into it, then tap the refresh button.", 16.sp)
-                    }
+                    val emptyLib = tracks.isEmpty() && !Library.scanning
                     LazyColumn(Modifier.fillMaxSize()) {
+                        if (showAdd || emptyLib || Library.importing) item {
+                            AddMusicPanel(
+                                onSongs = { pickSongs.launch(arrayOf("audio/*", "application/ogg", "application/octet-stream")) },
+                                onFolder = { pickFolder.launch(null) },
+                                onClose = if (emptyLib) null else ({ showAdd = false }),
+                            )
+                        }
                         when (section) {
                             "albums" -> items(albums, key = { it.key }) { al ->
                                 StripeRow(Pal.Blue, al.title, "${al.artist} · ${al.tracks.size} tracks", { openAlbum = al.key })
@@ -209,3 +230,34 @@ private fun AlbumDetail(al: Album, c: MediaController?, onOpenNow: () -> Unit) {
     }
 }
 
+
+@Composable
+private fun AddMusicPanel(onSongs: () -> Unit, onFolder: () -> Unit, onClose: (() -> Unit)?) {
+    val ctx = LocalContext.current
+    Panel(Pal.Green) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Cond("Add music", 24.sp, Modifier.weight(1f), color = Pal.GreenInk)
+            if (onClose != null) IconBtn(Icons.Filled.Close, "Close", onClick = onClose)
+        }
+        Body("Songs go into your ${Library.folderName().ifBlank { "music" }} folder.", 15.sp)
+        SectionLabel("How to add them")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddMode.entries.forEach { m ->
+                Chip(m.label, Library.addMode == m, Modifier.weight(1f)) { Library.setAddMode(ctx, m) }
+            }
+        }
+        Body(Library.addMode.help, 14.sp, Modifier.padding(top = 6.dp, bottom = 10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DButton(
+                { if (!Library.importing) onSongs() }, Modifier.weight(1f),
+                bg = Pal.Ink, fg = Pal.White, border = Pal.Ink,
+            ) { Ic(Icons.Filled.AudioFile, 22.dp); Cond("Pick songs", 19.sp) }
+            DButton({ if (!Library.importing) onFolder() }, Modifier.weight(1f)) {
+                Ic(Icons.Filled.DriveFolderUpload, 22.dp); Cond("Pick a folder", 19.sp)
+            }
+        }
+        if (Library.importStatus.isNotBlank()) {
+            Body(Library.importStatus, 15.sp, Modifier.padding(top = 10.dp), color = Pal.Ink)
+        }
+    }
+}
