@@ -42,6 +42,7 @@ object Pal {
     /** Unselected tabs: clearly quieter than the selected one. */
     val Faint = Color(0xFFA3A9B1)
     val Amber = Color(0xFFC77700)
+    val AmberTint = Color(0xFFFFEBC2)
     val White = Color.White
 }
 

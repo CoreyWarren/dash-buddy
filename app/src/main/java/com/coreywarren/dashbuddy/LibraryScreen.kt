@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.material.icons.filled.Search
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -152,6 +154,12 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
         return
     }
 
+    // Search takes over the Library while it's open, and keeps its words and filters when closed.
+    if (Search.open) {
+        SearchScreen(c, onOpenNow, onFixCredits = { editUri = it })
+        return
+    }
+
     // Long-press menus.
     menuUri?.let { u ->
         tracks.firstOrNull { it.uri == u }?.let { t ->
@@ -194,6 +202,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                 }
             },
             right = {
+                if (Library.treeUri != null) IconBtn(Icons.Filled.Search, "Search") { Search.open = true }
                 if (Library.treeUri != null && !inDetail) {
                     IconBtn(Icons.Filled.Add, "Add music") { showAdd = !showAdd }
                 }
