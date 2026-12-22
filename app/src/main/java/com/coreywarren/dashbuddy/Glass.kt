@@ -161,12 +161,25 @@ object GlassSettings {
         "seekGlow" to intArrayOf(0, 0, 100, 1),
         "seekShine" to intArrayOf(100, 0, 300, 5),
         "seekBeat" to intArrayOf(0, 0, 100, 1),
+        // Glass for the Settings pages (not part of look presets)
+        "s_on" to intArrayOf(0, 0, 1, 1),
+        "s_bg" to intArrayOf(0, 0, 1, 1),
+        "s_blur" to intArrayOf(50, 0, 300, 5),
+        "s_haze" to intArrayOf(35, 0, 100, 1),
+        "s_swirl" to intArrayOf(30, 0, 100, 1),
+        "s_frost" to intArrayOf(16, 0, 200, 1),
+        "s_shade" to intArrayOf(55, 0, 100, 1),
+        "s_shine" to intArrayOf(100, 0, 300, 5),
     ).apply { TextLook.allSpecs.forEach { (k, v) -> put(k, v) } }
     val values = androidx.compose.runtime.mutableStateMapOf<String, Int>()
-    operator fun get(k: String): Int = values[k] ?: spec[k]!![0]
+    /** Temporary values while the look editor shows a setting off (not saved). */
+    val preview = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    operator fun get(k: String): Int = preview[k] ?: values[k] ?: spec[k]!![0]
+    /** The saved value, ignoring any preview. */
+    fun base(k: String): Int = values[k] ?: spec[k]!![0]
     fun set(k: String, v: Int) { val s = spec[k]!!; values[k] = v.coerceIn(s[1], s[2]) }
     fun load(p: android.content.SharedPreferences) { spec.keys.forEach { k -> if (p.contains("g_$k")) values[k] = p.getInt("g_$k", spec[k]!![0]) } }
-    fun save(e: android.content.SharedPreferences.Editor) { spec.keys.forEach { k -> e.putInt("g_$k", this[k]) } }
+    fun save(e: android.content.SharedPreferences.Editor) { spec.keys.forEach { k -> e.putInt("g_$k", base(k)) } }
     fun reset() { values.clear() }
 }
 
@@ -312,7 +325,7 @@ private fun Modifier.androidxOnPlaced(o: FloatArray): Modifier = this.then(
 
 
 /** How the colour pattern mixes with the cover behind it. */
-val FIELD_BLEND_NAMES = listOf("Normal", "Soft light", "Overlay", "Screen", "Multiply", "Colour")
+val FIELD_BLEND_NAMES = listOf("Paint over", "Soft tint", "Strong tint", "Lighten", "Darken", "Recolour")
 
 fun fieldBlendMode(): androidx.compose.ui.graphics.BlendMode = when (GlassSettings["fieldBlend"]) {
     1 -> androidx.compose.ui.graphics.BlendMode.Softlight
@@ -340,7 +353,7 @@ fun coverColorFilter(): androidx.compose.ui.graphics.ColorFilter? {
 }
 
 /* Colour choices used by several settings. 0 means each setting's own default. */
-val COLOUR_NAMES = listOf("Default", "Pattern", "Main colour", "Opposite", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White", "Black", "Custom")
+val COLOUR_NAMES = listOf("Default", "Swirl", "Main colour", "Opposite", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White", "Black", "Custom")
 const val COLOUR_PATTERN = 1
 const val COLOUR_CUSTOM = 12
 private val FIXED_COLOURS = listOf(

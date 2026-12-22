@@ -369,6 +369,8 @@ fun App(c: MediaController?) {
                     holder.SaveableStateProvider(Tab.Now.name) {
                         NowPlayingScreen(c, s, onBack = { tab = prevTab })
                     }
+                    // The look editor sits over the bottom of Now Playing; the screen above is the preview.
+                    if (LookEditor.open) LookEditorPanel()
                 }
             }
         }

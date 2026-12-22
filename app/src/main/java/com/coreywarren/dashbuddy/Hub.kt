@@ -141,6 +141,7 @@ object Hub {
         themeDetail = p.getInt("themeDetail", 0)
         npStyle = p.getInt("npStyle", 0)
         GlassSettings.load(p)
+        Presets.load(ctx)
     }
 
     fun save(ctx: Context) {

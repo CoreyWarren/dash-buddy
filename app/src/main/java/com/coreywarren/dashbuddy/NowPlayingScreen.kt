@@ -546,8 +546,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     }
 
     val changeArt: (@Composable () -> Unit) = {
+        IconBtn(androidx.compose.material.icons.Icons.Filled.Palette, "Edit the look") { LookEditor.open = !LookEditor.open; LookEditor.adjust = null }
         if (art != null) IconBtn(Icons.Filled.AddPhotoAlternate, "Change artwork") { artPick.launch("image/*") }
     }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LookEditor.open = false; LookEditor.adjust = null; GlassSettings.preview.clear() } }
 
     val portraitScroll = rememberScrollState()
     val landScroll = rememberScrollState()
@@ -566,7 +568,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     )
     Box(
         Modifier.fillMaxSize().pullDownToClose(
-            pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,
+            pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue && !LookEditor.open, onClose = onBack,
         ).then(if (LocalGlass.current == GlassMode.None) Modifier.background(Pal.White) else Modifier)
     ) {
         // In Glass, the page background (blurred cover and colour field) is drawn behind this page by App.
