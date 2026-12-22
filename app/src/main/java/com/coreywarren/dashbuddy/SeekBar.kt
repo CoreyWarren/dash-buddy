@@ -105,6 +105,34 @@ fun PrecisionSeekBar(
     val release by rememberUpdatedState(onRelease)
     val vib by rememberUpdatedState(vibrate)
 
+    // The liquid in the playhead: a cheap spring (no fluid simulation). Moving the playhead tips the
+    // surface the other way, it swings back and settles; a clock keeps the surface rippling.
+    val liquid = remember { Liquid() }
+    val liquidOn = GlassSettings["fillLevel"] > 0
+    androidx.compose.runtime.LaunchedEffect(liquidOn) {
+        if (!liquidOn) return@LaunchedEffect
+        var lastNs = 0L
+        var lastX = liquid.x
+        var lastV = 0f
+        var w = 0f
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { ns ->
+                if (lastNs != 0L) {
+                    val dt = ((ns - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
+                    val v = (liquid.x - lastX) / dt
+                    val acc = ((v - lastV) / dt).coerceIn(-60000f, 60000f)
+                    val slosh = GlassSettings["fillSlosh"] / 100f
+                    // spring towards level, damped, pushed by the playhead's acceleration
+                    w += (-90f * liquid.tilt - 7f * w - acc * 0.00004f * slosh) * dt
+                    liquid.tilt = (liquid.tilt + w * dt).coerceIn(-0.9f, 0.9f)
+                    liquid.time += dt * (0.6f + GlassSettings["fillWave"] / 100f)
+                    lastV = v
+                }
+                lastNs = ns; lastX = liquid.x
+            }
+        }
+    }
+
     val shown = if (dragging) dragPos else position
     val frac = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val markStyle = TextStyle(fontFamily = BarlowCond, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Pal.White)
@@ -169,39 +197,65 @@ fun PrecisionSeekBar(
                     }
                 }
         ) {
-            val r5 = 5.dp.toPx()
-            // track (in Glass: a recessed see-through tube)
-            if (glass) {
-                val r8 = 7.dp.toPx()
-                drawRoundRect(if (darkGlass) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.22f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8))
-                drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent), startY = cy - r8, endY = cy),
-                    Offset(padPx, cy - r8), Size(trackW, r8), CornerRadius(r8),
-                )
-                drawRoundRect(Color.White.copy(alpha = if (darkGlass) 0.12f else 0.25f), Offset(padPx, cy - r8), Size(trackW, 2 * r8), CornerRadius(r8), style = Stroke(1.dp.toPx()))
-            } else drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
+            val beat = songTheme?.loud?.value ?: 0f
+            val r5 = GlassSettings["seekThick"].dp.toPx() / 2f * (1f + GlassSettings["seekBeat"] / 100f * beat * 0.8f)
+            // The cover's colour pattern for this bar (used by the played part, and wherever Pattern is chosen).
+            val fb: Brush? = if (songTheme == null) null else seekField.brush?.takeIf {
+                if (glass) seekField.update(songTheme, songTheme.glassField().map { shade(it, songTheme.seekK(), 0.72f) }, trackW, SHARED_FIELD_PX, SHARED_SEED, 1f, Offset(seekOrigin[0], seekOrigin[1]))
+                else seekField.update(songTheme, songTheme.seek(), trackW, trackW / 5f, Offset(3.1f, 7.7f), 1f)
+            }
+            val main = songTheme?.mainColour() ?: Pal.Ink
+            // The part still to play.
+            val restChoice = GlassSettings["seekRest"]
+            val restA = GlassSettings["seekRestAlpha"] / 100f
+            val tubeR = r5 + 2.dp.toPx()
+            if (restChoice == 0) {
+                if (glass) {
+                    drawRoundRect(if (darkGlass) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.22f), Offset(padPx, cy - tubeR), Size(trackW, 2 * tubeR), CornerRadius(tubeR))
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent), startY = cy - tubeR, endY = cy),
+                        Offset(padPx, cy - tubeR), Size(trackW, tubeR), CornerRadius(tubeR),
+                    )
+                    drawRoundRect(Color.White.copy(alpha = if (darkGlass) 0.12f else 0.25f), Offset(padPx, cy - tubeR), Size(trackW, 2 * tubeR), CornerRadius(tubeR), style = Stroke(1.dp.toPx()))
+                } else drawRoundRect(Pal.Track, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
+            } else {
+                val restCol = pickColour(restChoice, GlassSettings["seekRestHue"], songTheme)
+                if (restChoice == COLOUR_PATTERN && fb != null) drawRoundRect(fb, Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5), alpha = restA)
+                else drawRoundRect((restCol ?: main).copy(alpha = restA), Offset(padPx, cy - r5), Size(trackW, 2 * r5), CornerRadius(r5))
+            }
             // loop range
             if (a != null && rangeEnd != null && duration > 0) {
                 val x1 = padPx + (a.toFloat() / duration).coerceIn(0f, 1f) * trackW
                 val x2 = padPx + (rangeEnd.toFloat() / duration).coerceIn(0f, 1f) * trackW
                 if (x2 > x1) drawRect(Pal.Range, Offset(x1, cy - 11.dp.toPx()), Size(x2 - x1, 22.dp.toPx()))
             }
-            // played part (in the cover's colours when themed)
-            val played = Size((thumbX - padPx).coerceAtLeast(0f), 2 * r5)
-            if (songTheme != null && Hub.themeSeek) {
-                val fb = seekField.brush
-                // Along the bar: the pattern is sized to the bar's length so colours flow down it.
-                val okField = fb != null && (if (glass) seekField.update(songTheme, songTheme.glassField().map { shade(it, songTheme.seekK(), 0.72f) }, trackW, SHARED_FIELD_PX, SHARED_SEED, 1f, Offset(seekOrigin[0], seekOrigin[1]))
-                    else seekField.update(songTheme, songTheme.seek(), trackW, trackW / 5f, Offset(3.1f, 7.7f), 1f))
-                if (okField && fb != null)
-                    drawRoundRect(fb, Offset(padPx, cy - r5), played, CornerRadius(r5))
-                else drawRoundRect(songTheme.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            // The played part: the cover's pattern by default, or a chosen colour.
+            val playedW = (thumbX - padPx).coerceAtLeast(0f)
+            val played = Size(playedW, 2 * r5)
+            val playedChoice = GlassSettings["seekPlayed"]
+            val playedCol: Color? = when {
+                playedChoice != 0 -> pickColour(playedChoice, GlassSettings["seekPlayedHue"], songTheme)
+                songTheme != null && Hub.themeSeek -> null
+                else -> Pal.Ink
             }
-            else drawRoundRect(Pal.Ink, Offset(padPx, cy - r5), played, CornerRadius(r5))
+            val glow = GlassSettings["seekGlow"] / 100f
+            if (glow > 0f && playedW > 0f) {
+                val gc = playedCol ?: main
+                for (i in 1..4) {
+                    val e = i * 3.dp.toPx() * glow
+                    drawRoundRect(gc.copy(alpha = 0.16f * glow * (1f - i / 5f)), Offset(padPx - e, cy - r5 - e), Size(playedW + 2 * e, 2 * (r5 + e)), CornerRadius(r5 + e))
+                }
+            }
+            when {
+                playedCol != null -> drawRoundRect(playedCol, Offset(padPx, cy - r5), played, CornerRadius(r5))
+                fb != null -> drawRoundRect(fb, Offset(padPx, cy - r5), played, CornerRadius(r5))
+                else -> drawRoundRect(songTheme!!.brush(songTheme.seek(), Offset.Zero), Offset(padPx, cy - r5), played, CornerRadius(r5))
+            }
             // Glass: a shine along the top of the filled part.
-            if (glass && thumbX > padPx) {
+            val seekShine = GlassSettings["seekShine"] / 100f
+            if (glass && thumbX > padPx && seekShine > 0f) {
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0f)), startY = cy - r5, endY = cy),
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = (0.45f * seekShine).coerceAtMost(1f)), Color.White.copy(alpha = 0f)), startY = cy - r5, endY = cy),
                     Offset(padPx, cy - r5), Size(thumbX - padPx, r5), CornerRadius(r5),
                 )
             }
@@ -219,6 +273,7 @@ fun PrecisionSeekBar(
             if (a != null) marker(a, Pal.Red, "A")
             if (b != null) marker(b, Pal.Blue, "B")
             // the big needle
+            liquid.x = thumbX
             val sc = if (dragging) 1.25f else 1f
             // The playhead: style, size and shine from Settings.
             val style = GlassSettings["thumbStyle"]
@@ -226,20 +281,57 @@ fun PrecisionSeekBar(
             val shine = GlassSettings["thumbShine"] / 100f
             val coverCol = songTheme?.glowColor()?.let { it.atMost(0.6f) } ?: Pal.Blue
             val body = when (style) { 1 -> Color(0xFFF4F6F8); 2 -> coverCol; 3 -> Color.White.copy(alpha = 0.12f); else -> Pal.Ink }
+            val ringChoice = GlassSettings["thumbRing"]
+            val ringCol = pickColour(ringChoice, GlassSettings["thumbRingHue"], songTheme)
+            val ringW = GlassSettings["thumbRingW"]
             val c = Offset(thumbX, cy)
+            // Liquid inside the playhead, sloshing as it moves and bobbing with the beat.
+            fun liquidIn(ir: Float) {
+                val level = GlassSettings["fillLevel"] / 100f
+                if (level <= 0f) return
+                val choice = GlassSettings["fillColor"]
+                val la = GlassSettings["fillAlpha"] / 100f
+                val wave = GlassSettings["fillWave"] / 100f * (1f + GlassSettings["fillBeat"] / 100f * beat * 1.6f)
+                val t = liquid.time
+                val surf = c.y + ir - 2f * ir * level
+                val pts = 28
+                val top = androidx.compose.ui.graphics.Path()
+                val body2 = androidx.compose.ui.graphics.Path()
+                for (i in 0..pts) {
+                    val u = -1f + 2f * i / pts
+                    val x = c.x + u * ir
+                    val y = surf + liquid.tilt * u * ir +
+                        wave * ir * 0.09f * (kotlin.math.sin(u * 2.7f + t * 2.3f) + 0.55f * kotlin.math.sin(u * 5.9f - t * 3.4f + 1.3f))
+                    if (i == 0) { top.moveTo(x, y); body2.moveTo(x, y) } else { top.lineTo(x, y); body2.lineTo(x, y) }
+                }
+                body2.lineTo(c.x + ir, c.y + ir + 2f); body2.lineTo(c.x - ir, c.y + ir + 2f); body2.close()
+                val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, ir)) }
+                androidx.compose.ui.graphics.drawscope.clipPath(clip) {
+                    val lc = pickColour(choice, GlassSettings["fillHue"], songTheme)
+                    if (lc == null && fb != null) drawPath(body2, fb, alpha = la)
+                    else {
+                        val col = lc ?: main
+                        drawPath(body2, Brush.verticalGradient(listOf(lerp(col, Color.White, 0.18f), lerp(col, Color.Black, 0.25f)), startY = surf - ir * 0.2f, endY = c.y + ir), alpha = la)
+                    }
+                    // The bright line where the surface meets the glass.
+                    drawPath(top, Color.White.copy(alpha = 0.55f * la), style = Stroke(1.5.dp.toPx()))
+                }
+            }
             if (glass) {
                 // A glossy bead.
                 val rr = 20.dp.toPx() * sz
                 drawCircle(Color.Black.copy(alpha = 0.22f), rr + 2.dp.toPx(), c + Offset(0f, 2.dp.toPx()))
                 if (style == 3) drawCircle(body, rr, c)
                 else drawCircle(Brush.radialGradient(listOf(lerp(body, Color.White, 0.25f), body), center = c + Offset(-rr * 0.3f, -rr * 0.35f), radius = rr * 1.4f), rr, c)
+                liquidIn(rr)
                 if (shine > 0f) drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = (0.8f * shine).coerceAtMost(1f)), Color.White.copy(alpha = 0f)), startY = c.y - rr, endY = c.y), rr * 0.78f, c + Offset(0f, -rr * 0.32f))
-                drawCircle(Color.White.copy(alpha = if (style == 3) 0.85f else 0.6f), rr, c, style = Stroke(1.5.dp.toPx()))
+                if (ringW > 0) drawCircle(ringCol ?: Color.White.copy(alpha = if (style == 3) 0.85f else 0.6f), rr, c, style = Stroke((ringW * 0.75f).dp.toPx()))
             } else {
-                val ring = if (style == 1) Pal.Ink else Pal.Ink
-                drawCircle(ring, 23.dp.toPx() * sz, c)
+                val ring = ringCol ?: Pal.Ink
+                if (ringW > 0) drawCircle(ring, 22.dp.toPx() * sz + (ringW * 0.5f).dp.toPx(), c)
                 drawCircle(Pal.White, 22.dp.toPx() * sz, c)
                 drawCircle(if (style == 3) Pal.White else body, 18.dp.toPx() * sz, c)
+                liquidIn(18.dp.toPx() * sz)
                 if (style == 3) drawCircle(Pal.Ink, 18.dp.toPx() * sz, c, style = Stroke(2.dp.toPx()))
                 if (shine > 0f) drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = (0.45f * shine).coerceAtMost(1f)), Color.White.copy(alpha = 0f)), startY = c.y - 18.dp.toPx() * sz, endY = c.y), 14.dp.toPx() * sz, c + Offset(0f, -5.dp.toPx() * sz))
             }
@@ -358,4 +450,12 @@ private fun DrawScope.drawTicks(value: Long, windowMs: Float, color: Color) {
         t += 100
     }
     drawRect(color, Offset(center - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
+}
+
+
+/** State of the playhead's liquid. Read while drawing, so only the bar redraws. */
+private class Liquid {
+    var x = 0f
+    var tilt by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var time by androidx.compose.runtime.mutableFloatStateOf(0f)
 }

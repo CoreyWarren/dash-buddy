@@ -132,6 +132,35 @@ object GlassSettings {
         "artEdgeAlpha" to intArrayOf(60, 0, 100, 1),
         "artEdgeColor" to intArrayOf(0, 0, 3, 1),
         "artShadow" to intArrayOf(0, 0, 60, 1),
+        // Whole page (Now Playing background)
+        "bgBright" to intArrayOf(100, 0, 200, 5),
+        "bgSat" to intArrayOf(100, 0, 300, 5),
+        "pageFrost" to intArrayOf(0, 0, 400, 5),
+        "pageTint" to intArrayOf(0, 0, 100, 1),
+        "pageTintColor" to intArrayOf(0, 0, 12, 1),
+        "pageTintHue" to intArrayOf(0, 0, 360, 5),
+        "statusIcons" to intArrayOf(1, 0, 2, 1),
+        // Liquid inside the playhead
+        "fillLevel" to intArrayOf(0, 0, 100, 1),
+        "fillColor" to intArrayOf(1, 0, 12, 1),
+        "fillHue" to intArrayOf(0, 0, 360, 5),
+        "fillAlpha" to intArrayOf(90, 0, 100, 1),
+        "fillWave" to intArrayOf(40, 0, 100, 1),
+        "fillSlosh" to intArrayOf(50, 0, 100, 1),
+        "fillBeat" to intArrayOf(30, 0, 100, 1),
+        "thumbRing" to intArrayOf(0, 0, 12, 1),
+        "thumbRingHue" to intArrayOf(0, 0, 360, 5),
+        "thumbRingW" to intArrayOf(2, 0, 20, 1),
+        // Timeline
+        "seekThick" to intArrayOf(10, 4, 40, 1),
+        "seekPlayed" to intArrayOf(0, 0, 12, 1),
+        "seekPlayedHue" to intArrayOf(0, 0, 360, 5),
+        "seekRest" to intArrayOf(0, 0, 12, 1),
+        "seekRestHue" to intArrayOf(210, 0, 360, 5),
+        "seekRestAlpha" to intArrayOf(40, 0, 100, 1),
+        "seekGlow" to intArrayOf(0, 0, 100, 1),
+        "seekShine" to intArrayOf(100, 0, 300, 5),
+        "seekBeat" to intArrayOf(0, 0, 100, 1),
     )
     val values = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     operator fun get(k: String): Int = values[k] ?: spec[k]!![0]
@@ -213,6 +242,8 @@ fun GlassScene(
     haze: Float = GlassSettings["bgHaze"] / 100f,
     fieldAlpha: Float = GlassSettings["bgPattern"] / 100f,
     fieldColors: ((SongTheme) -> List<Color>)? = null,
+    /** The page itself (background and status strip): adds the page frost and tint. */
+    page: Boolean = false,
 ) {
     val art = NowGlass.art
     val theme = NowGlass.theme
@@ -222,7 +253,11 @@ fun GlassScene(
     val shaderHolder = androidx.compose.runtime.remember { arrayOfNulls<Any>(1) }
     val field = androidx.compose.runtime.remember { NoiseBrush() }
     val coverPx = with(density) { coverBlur.toPx() }
-    val frostPx = with(density) { extraBlur.toPx() }
+    val frostPx = with(density) { (extraBlur + (if (page) GlassSettings["pageFrost"].dp else 0.dp)).toPx() }
+    val pageTint = if (page) GlassSettings["pageTint"] / 100f else 0f
+    val pageTintCol = if (pageTint > 0f) (pickColour(GlassSettings["pageTintColor"], GlassSettings["pageTintHue"], theme)
+        ?: (if (dark) Color.Black else Color.White)) else Color.Transparent
+    val coverFilter = coverColorFilter()
     val refrPx = with(density) { refract.toPx() }
     // Layers: the cover (blurred by the background blur), the colour pattern blended onto it, the haze
     // over both; then the whole window is frosted (extra blur) and bent (refraction) as one piece of glass.
@@ -243,6 +278,7 @@ fun GlassScene(
                         drawRect(b, blendMode = fieldBlendMode())
                 }
                 if (haze > 0f) drawRect(if (dark) Color.Black.copy(alpha = haze) else Color.White.copy(alpha = haze))
+                if (pageTint > 0f) drawRect(pageTintCol.copy(alpha = pageTint))
             }
     ) {
         // The cover, cropped to fill the whole screen, seen from this spot.
@@ -260,6 +296,7 @@ fun GlassScene(
                             dstOffset = androidx.compose.ui.unit.IntOffset(((sw - dw) / 2f - o[0]).toInt(), ((sh - dh) / 2f - o[1]).toInt()),
                             dstSize = androidx.compose.ui.unit.IntSize(dw.toInt(), dh.toInt()),
                             alpha = coverAlpha,
+                            colorFilter = coverFilter,
                         )
                     }
                 }
@@ -282,4 +319,56 @@ fun fieldBlendMode(): androidx.compose.ui.graphics.BlendMode = when (GlassSettin
     4 -> androidx.compose.ui.graphics.BlendMode.Multiply
     5 -> androidx.compose.ui.graphics.BlendMode.Color
     else -> androidx.compose.ui.graphics.BlendMode.SrcOver
+}
+
+
+/** Brightness and colour strength of the cover in the glass scene (Settings → Background). */
+fun coverColorFilter(): androidx.compose.ui.graphics.ColorFilter? {
+    val b = GlassSettings["bgBright"] / 100f
+    val sat = GlassSettings["bgSat"] / 100f
+    if (kotlin.math.abs(b - 1f) < 0.01f && kotlin.math.abs(sat - 1f) < 0.01f) return null
+    val m = androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(sat) }
+    m.timesAssign(androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
+        b, 0f, 0f, 0f, 0f,
+        0f, b, 0f, 0f, 0f,
+        0f, 0f, b, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )))
+    return androidx.compose.ui.graphics.ColorFilter.colorMatrix(m)
+}
+
+/* Colour choices used by several settings. 0 means each setting's own default. */
+val COLOUR_NAMES = listOf("Default", "Pattern", "Main colour", "Opposite", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White", "Black", "Custom")
+const val COLOUR_PATTERN = 1
+const val COLOUR_CUSTOM = 12
+private val FIXED_COLOURS = listOf(
+    Color(0xFFE8202A), Color(0xFFFF8A00), Color(0xFFFFD21F), Color(0xFF22C55E),
+    Color(0xFF2D7FF9), Color(0xFF9B4DFF), Color.White, Color(0xFF111418),
+)
+
+/** The cover colour that covers the most of the cover. */
+fun SongTheme.mainColour(): Color {
+    val cs = cols.take(count).map { it.value }
+    if (cs.isEmpty()) return Color(0xFF2D7FF9)
+    val w = weights.value
+    return cs.indices.maxByOrNull { w.getOrElse(it) { 0f } }?.let { cs[it] } ?: cs[0]
+}
+
+/** The colour across the colour wheel, kept bright enough to see. */
+fun Color.opposite(): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(android.graphics.Color.argb(255, (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt()), hsv)
+    hsv[0] = (hsv[0] + 180f) % 360f
+    hsv[1] = hsv[1].coerceAtLeast(0.55f)
+    hsv[2] = hsv[2].coerceAtLeast(0.6f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** The chosen colour, or null for Default and Pattern (the caller draws those its own way). */
+fun pickColour(choice: Int, hue: Int, theme: SongTheme?): Color? = when (choice) {
+    2 -> theme?.mainColour() ?: Color(0xFF2D7FF9)
+    3 -> (theme?.mainColour() ?: Color(0xFF2D7FF9)).opposite()
+    in 4..11 -> FIXED_COLOURS[choice - 4]
+    COLOUR_CUSTOM -> Color.hsv(hue.toFloat().coerceIn(0f, 359.9f), 0.85f, 0.95f)
+    else -> null
 }

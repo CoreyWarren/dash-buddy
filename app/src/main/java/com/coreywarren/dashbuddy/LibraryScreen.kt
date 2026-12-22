@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 
 import androidx.compose.material.icons.filled.Search
 
@@ -850,6 +851,22 @@ private fun GlassControls(save: () -> Unit) {
         val spec = GlassSettings.spec[key]!!
         NumberControl(label, GlassSettings[key], spec[1], spec[2], spec[3], unit.trim()) { GlassSettings.set(key, it); save() }
     }
+    /** A colour setting: chips for the [options] (indexes into COLOUR_NAMES); Custom adds a hue slider. */
+    @Composable
+    fun Colours(label: String, key: String, hueKey: String, options: List<Int>, defaultName: String = "Default") {
+        Body(label, 15.sp, Modifier.padding(top = 4.dp), color = Pal.Ink)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { i ->
+                Chip(if (i == 0) defaultName else COLOUR_NAMES[i], GlassSettings[key] == i) { GlassSettings.set(key, i); save() }
+            }
+        }
+        if (GlassSettings[key] == COLOUR_CUSTOM) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Box(Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(pickColour(COLOUR_CUSTOM, GlassSettings[hueKey], null)!!))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) { Line("Custom colour (hue)", hueKey, "°") }
+        }
+    }
+    val solid = listOf(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
     Spacer(Modifier.height(8.dp))
     SectionLabel("Background")
     Line("Blur", "bgBlur", " dp")
@@ -864,6 +881,19 @@ private fun GlassControls(save: () -> Unit) {
     }
     Line("Pattern size", "fieldScale", "%")
     Line("Colour balance (100 = true to the cover, 0 = equal)", "fieldBalance", "%")
+    Line("Cover brightness", "bgBright", "%")
+    Line("Cover colour strength", "bgSat", "%")
+
+    SectionLabel("Whole page", Modifier.padding(top = 8.dp))
+    Line("Frost (extra blur over the page)", "pageFrost", " dp")
+    Line("Tint", "pageTint", "%")
+    Colours("Tint colour", "pageTintColor", "pageTintHue", listOf(0) + solid, "Glass")
+    Body("Status bar icons (time, battery)", 15.sp, Modifier.padding(top = 4.dp), color = Pal.Ink)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Auto", 1 to "White", 2 to "Black").forEach { (v, label) ->
+            Chip(label, GlassSettings["statusIcons"] == v, Modifier.weight(1f)) { GlassSettings.set("statusIcons", v); save() }
+        }
+    }
 
     SectionLabel("Buttons", Modifier.padding(top = 8.dp))
     Line("Frost (extra blur)", "paneFrost", " dp")
@@ -891,6 +921,25 @@ private fun GlassControls(save: () -> Unit) {
     }
     Line("Size", "thumbSize", "%")
     Line("Shine", "thumbShine", "%")
+    Colours("Outline colour", "thumbRing", "thumbRingHue", listOf(0) + solid)
+    Line("Outline thickness (2 = normal)", "thumbRingW", "")
+    Line("Liquid inside (how full)", "fillLevel", "%")
+    if (GlassSettings["fillLevel"] > 0) {
+        Colours("Liquid colour", "fillColor", "fillHue", listOf(COLOUR_PATTERN) + solid)
+        Line("Liquid opacity", "fillAlpha", "%")
+        Line("Ripples", "fillWave", "%")
+        Line("Slosh when it moves", "fillSlosh", "%")
+        Line("Bob with the beat", "fillBeat", "%")
+    }
+
+    SectionLabel("Timeline", Modifier.padding(top = 8.dp))
+    Line("Thickness", "seekThick", " dp")
+    Colours("Played part", "seekPlayed", "seekPlayedHue", listOf(0) + solid, "Pattern")
+    Colours("Still to play", "seekRest", "seekRestHue", listOf(0, COLOUR_PATTERN) + solid)
+    if (GlassSettings["seekRest"] != 0) Line("Still to play: opacity", "seekRestAlpha", "%")
+    Line("Glow", "seekGlow", "%")
+    Line("Shine", "seekShine", "%")
+    Line("Swell with the beat", "seekBeat", "%")
 
     SectionLabel("Cover outline", Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

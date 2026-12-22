@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.ui.draw.shadow
 
 import androidx.compose.ui.layout.positionInRoot
@@ -557,6 +559,12 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         launch { portraitScroll.animateScrollTo(0) }
         landScroll.animateScrollTo(0)
     }
+    // Glass: the page background (blurred cover, colour pattern, haze, page tint) behind the page.
+    // It stays put and fades as the page is swiped away.
+    if (LocalGlass.current != GlassMode.None) GlassScene(
+        Modifier.fillMaxSize().graphicsLayer { alpha = 1f - pull.fraction() },
+        page = true,
+    )
     Box(
         Modifier.fillMaxSize().pullDownToClose(
             pull, if (landscape) landScroll else portraitScroll, enabled = !showQueue, onClose = onBack,

@@ -297,8 +297,23 @@ fun App(c: MediaController?) {
     // Glass: the status bar area shows the scene too.
     if (glassNow) GlassScene(
         Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-            .graphicsLayer { alpha = 1f - NowFade.fraction() }
+            .graphicsLayer { alpha = 1f - NowFade.fraction() },
+        page = true,
     )
+    // Status bar icons (time, battery): white over Now Playing in Glass (Settings), black elsewhere.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(hostView) {
+        val win = (hostView.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        val ctl = androidx.core.view.WindowCompat.getInsetsController(win, hostView)
+        androidx.compose.runtime.snapshotFlow {
+            val overGlass = tab == Tab.Now && NowGlass.mode != GlassMode.None && NowFade.fraction() < 0.5f
+            if (!overGlass) true else when (GlassSettings["statusIcons"]) {
+                1 -> false
+                2 -> true
+                else -> NowGlass.mode == GlassMode.Light
+            }
+        }.collect { darkIcons -> ctl.isAppearanceLightStatusBars = darkIcons }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (c == null && PlayerLink.problem.isNotBlank()) {
             val act = androidx.compose.ui.platform.LocalContext.current as? MainActivity
@@ -348,11 +363,6 @@ fun App(c: MediaController?) {
                 }
                 if (s.hasItem) MiniPlayer(c, s) { YtImport.open = false; tab = Tab.Now }
             }
-            // Glass: the page background (blurred cover plus colour field), between the screen underneath and
-            // Now Playing; it fades as Now Playing is swiped away.
-            if (nowOpen && NowGlass.mode != GlassMode.None) GlassScene(
-                Modifier.fillMaxSize().zIndex(1.5f).graphicsLayer { alpha = 1f - NowFade.fraction() }
-            )
             // Now Playing sits on top of everything above the tabs, mini player included.
             if (nowOpen) androidx.compose.runtime.key(Tab.Now) {
                 Box(Modifier.fillMaxSize().zIndex(2f)) {
@@ -464,6 +474,9 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
     // While Now Playing is being swiped away (or sliding in), the highlight moves smoothly
     // between Now playing and the screen underneath.
     val f = if (tab == Tab.Now) NowFade.fraction() else 0f
+    // How much the tabs are on glass: fades out with the swipe, so icons blend to their normal colours
+    // instead of turning white on white.
+    val onGlass = if (glass) 1f - f else 0f
     fun lit(t: Tab): Float = when {
         tab != Tab.Now -> if (t == tab) 1f else 0f
         t == Tab.Now -> 1f - f
@@ -475,13 +488,13 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
             .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) },
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        NavItem(Icons.Filled.LibraryMusic, "Library", lit(Tab.Library), Modifier.weight(1f)) { onSelect(Tab.Library) }
-        NavItem(Icons.Filled.PlayArrow, "Now playing", lit(Tab.Now), Modifier.weight(1f)) { onSelect(Tab.Now) }
+        NavItem(Icons.Filled.LibraryMusic, "Library", lit(Tab.Library), onGlass, Modifier.weight(1f)) { onSelect(Tab.Library) }
+        NavItem(Icons.Filled.PlayArrow, "Now playing", lit(Tab.Now), onGlass, Modifier.weight(1f)) { onSelect(Tab.Now) }
         val dl = YtImport.downloading
         NavItem(
             Icons.Filled.Download,
             if (dl) "${YtImport.finished}/${YtImport.activeTotal}" else "Get music",
-            lit(Tab.Get), Modifier.weight(1f),
+            lit(Tab.Get), onGlass, Modifier.weight(1f),
         ) { onSelect(Tab.Get) }
     }
   }
@@ -489,10 +502,12 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, lit: Float, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(icon: ImageVector, label: String, lit: Float, onGlass: Float, modifier: Modifier, onClick: () -> Unit) {
     // The selected tab is in full black; the others are faded. No coloured bar, so it can't be mistaken for song progress.
     val dark = LocalGlass.current == GlassMode.Dark
-    val color = androidx.compose.ui.graphics.lerp(if (dark) Color(0xFF9AA0A8) else Pal.Faint, if (dark) Color.White else Pal.Ink, lit)
+    val plain = androidx.compose.ui.graphics.lerp(Pal.Faint, Pal.Ink, lit)
+    val glassy = if (dark) androidx.compose.ui.graphics.lerp(Color(0xFF9AA0A8), Color.White, lit) else plain
+    val color = androidx.compose.ui.graphics.lerp(plain, glassy, onGlass.coerceIn(0f, 1f))
     Column(
         modifier
             .heightIn(min = 64.dp)
