@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -90,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
@@ -115,6 +117,7 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
     val colors = if (Hub.coverTheme && s.mediaId.isNotBlank()) ThemeStore.get(s.mediaId) else null
     val theme = rememberSongTheme(colors)
     // Glass: smoked dark over dark covers, clear over light ones (judged from the cover's saved colours).
+    var coverLum = 0.8f
     val glassMode = when {
         Hub.npStyle != 1 -> GlassMode.None
         else -> {
@@ -128,11 +131,12 @@ fun NowPlayingScreen(c: MediaController?, s: PState, onBack: () -> Unit) {
                     val r = ((c shr 16) and 255) / 255f; val g = ((c shr 8) and 255) / 255f; val b = (c and 255) / 255f
                     lum += (0.2126f * r + 0.7152f * g + 0.0722f * b) * w; tot += w
                 }
-                if (lum / tot.coerceAtLeast(1f) < 0.42f) GlassMode.Dark else GlassMode.Light
+                coverLum = lum / tot.coerceAtLeast(1f)
+                if (coverLum < 0.42f) GlassMode.Dark else GlassMode.Light
             } else GlassMode.Light
         }
     }
-    androidx.compose.runtime.SideEffect { NowGlass.theme = theme; NowGlass.mode = glassMode }
+    androidx.compose.runtime.SideEffect { NowGlass.theme = theme; NowGlass.mode = glassMode; NowGlass.lum = coverLum }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { NowGlass.mode = GlassMode.None } }
     androidx.compose.runtime.CompositionLocalProvider(LocalSongTheme provides theme, LocalGlass provides glassMode) {
         NowPlayingContent(c, s, onBack)
@@ -372,12 +376,14 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val shuf = QueueOps.shuffled
-            SmallToggle(Icons.Filled.Shuffle, "Shuffle", shuf, Modifier.weight(1f)) { QueueOps.setShuffle(c, !shuf) }
+            SmallToggle(Icons.Filled.Shuffle, "Shuffle", shuf, Modifier.weight(1f), toggle = true) { QueueOps.setShuffle(c, !shuf) }
+            SmallToggle(Icons.Filled.QueueMusic, "Queue", false, Modifier.weight(1f)) { showQueue = true }
+            SmallToggle(Icons.Filled.PlaylistAdd, "Playlist", false, Modifier.weight(1f)) { addToPlaylist = true }
             val rep = s.repeat
             SmallToggle(
                 if (rep == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                 when (rep) { Player.REPEAT_MODE_ALL -> "Repeat all"; Player.REPEAT_MODE_ONE -> "Repeat one"; else -> "Repeat" },
-                rep != Player.REPEAT_MODE_OFF, Modifier.weight(1f),
+                rep != Player.REPEAT_MODE_OFF, Modifier.weight(1f), toggle = true,
             ) {
                 c?.repeatMode = when (rep) {
                     Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -385,8 +391,6 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                     else -> Player.REPEAT_MODE_OFF
                 }
             }
-            SmallToggle(Icons.Filled.QueueMusic, "Queue", false, Modifier.weight(1f)) { showQueue = true }
-            SmallToggle(Icons.Filled.PlaylistAdd, "Playlist", false, Modifier.weight(1f)) { addToPlaylist = true }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -775,15 +779,47 @@ private fun EmptyNowPlaying(onBack: () -> Unit) {
 
 /** A compact button with the icon above its label, so four fit in a row. */
 @Composable
-private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    DButton(
-        onClick, modifier,
-        bg = if (on) Pal.GreenTint else Pal.Card, fg = if (on) Pal.GreenInk else Pal.Ink,
-        border = if (on) Pal.Green else Pal.Border, minHeight = 60.dp, desc = label,
-    ) {
+private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, toggle: Boolean = false, onClick: () -> Unit) {
+    // Shuffle and Repeat: clearly lit while on (Settings → Look → Buttons), faded while off.
+    val lit = toggle && on
+    val style = GlassSettings["onStyle"]
+    val col = pickColour(GlassSettings["onColor"], GlassSettings["onHue"], LocalSongTheme.current) ?: Color(0xFF22C55E)
+    val ink = if (0.2126f * col.red + 0.7152f * col.green + 0.0722f * col.blue > 0.6f) Pal.Ink else Color.White
+    val shape = RoundedCornerShape(GlassRadius)
+    val content: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (Hub.hideButtonLabels) Ic(icon, 30.dp)
             else { Ic(icon, 24.dp); Cond(label, 15.sp, maxLines = 1) }
+        }
+    }
+    Box(
+        modifier.then(if (lit && style == 1) Modifier.drawBehind {
+            // A soft coloured glow around the button.
+            val r = GlassRadius.toPx()
+            for (i in 1..5) {
+                val e = i * 2.5f * density
+                drawRoundRect(col.copy(alpha = 0.18f * (1f - i / 6f)), Offset(-e, -e), androidx.compose.ui.geometry.Size(size.width + 2 * e, size.height + 2 * e),
+                    androidx.compose.ui.geometry.CornerRadius(r + e))
+            }
+        } else Modifier)
+    ) {
+        DButton(onClick, Modifier.fillMaxWidth(), minHeight = 60.dp, desc = label + if (toggle) (if (on) ", on" else ", off") else "") {
+            Box(Modifier.graphicsLayer { alpha = if (toggle && !on) 1f - GlassSettings["offDim"] / 100f else 1f }) { content() }
+        }
+        if (lit) {
+            if (style == 0) Box(
+                // Filled: the whole button takes the colour, with the symbol on top.
+                Modifier.matchParentSize().clip(shape).background(col.copy(alpha = 0.88f))
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent, Color.Black.copy(alpha = 0.12f)))),
+                contentAlignment = Alignment.Center,
+            ) { CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink, LocalGlass provides GlassMode.None) { content() } }
+            if (style == 1) Box(Modifier.matchParentSize().border(2.dp, col, shape))
+            // The light: a small lit dot in the corner, in every style.
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(7.dp).size(9.dp)
+                    .drawBehind { drawCircle(col.copy(alpha = 0.45f), size.minDimension * 1.1f) }
+                    .clip(CircleShape).background(if (style == 0) ink else col)
+            )
         }
     }
 }

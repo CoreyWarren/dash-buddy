@@ -139,7 +139,7 @@ object GlassSettings {
         "pageTint" to intArrayOf(0, 0, 100, 1),
         "pageTintColor" to intArrayOf(0, 0, 12, 1),
         "pageTintHue" to intArrayOf(0, 0, 360, 5),
-        "statusIcons" to intArrayOf(1, 0, 2, 1),
+        "statusIcons" to intArrayOf(0, 0, 2, 1),
         // Liquid inside the playhead
         "fillLevel" to intArrayOf(0, 0, 100, 1),
         "fillColor" to intArrayOf(1, 0, 12, 1),
@@ -161,6 +161,11 @@ object GlassSettings {
         "seekGlow" to intArrayOf(0, 0, 100, 1),
         "seekShine" to intArrayOf(100, 0, 300, 5),
         "seekBeat" to intArrayOf(0, 0, 100, 1),
+        // Shuffle and Repeat while on
+        "onStyle" to intArrayOf(0, 0, 2, 1),
+        "onColor" to intArrayOf(0, 0, 12, 1),
+        "onHue" to intArrayOf(140, 0, 360, 5),
+        "offDim" to intArrayOf(45, 0, 90, 1),
         // Glass for the Settings pages (not part of look presets)
         "s_on" to intArrayOf(0, 0, 1, 1),
         "s_bg" to intArrayOf(0, 0, 1, 1),
@@ -188,6 +193,8 @@ object NowGlass {
     var art by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     var theme by androidx.compose.runtime.mutableStateOf<SongTheme?>(null)
     var mode by androidx.compose.runtime.mutableStateOf(GlassMode.None)
+    /** How light the current cover is, 0 to 1 (from its saved colours). */
+    var lum by androidx.compose.runtime.mutableFloatStateOf(0.8f)
     var rootW = 1080f
     var rootH = 2400f
 }
@@ -386,4 +393,25 @@ fun pickColour(choice: Int, hue: Int, theme: SongTheme?): Color? = when (choice)
     in 4..11 -> FIXED_COLOURS[choice - 4]
     COLOUR_CUSTOM -> Color.hsv(hue.toFloat().coerceIn(0f, 359.9f), 0.85f, 0.95f)
     else -> null
+}
+
+
+/** How light the Now Playing page looks, 0 to 1: the cover, then the milky layer and page shade over it. */
+fun pageLum(): Float {
+    val dark = NowGlass.mode == GlassMode.Dark
+    var l = NowGlass.lum
+    val h = GlassSettings["bgHaze"] / 100f
+    l = l * (1f - h) + (if (dark) 0f else 1f) * h
+    val t = GlassSettings["pageTint"] / 100f
+    if (t > 0f) {
+        val c = pickColour(GlassSettings["pageTintColor"], GlassSettings["pageTintHue"], NowGlass.theme) ?: (if (dark) Color.Black else Color.White)
+        l = l * (1f - t) + (0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue) * t
+    }
+    return l
+}
+
+/** How light the bottom bars look: the page with the bar shade over it. */
+fun barLum(): Float {
+    val t = GlassSettings["barTint"] / 100f
+    return pageLum() * (1f - t) + (if (NowGlass.mode == GlassMode.Dark) 0f else 1f) * t
 }

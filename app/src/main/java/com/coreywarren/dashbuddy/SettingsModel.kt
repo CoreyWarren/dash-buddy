@@ -175,6 +175,10 @@ object SettingsRegistry {
         g("paneDisperse", "Rainbow edges", "Coloured fringes where the glass bends light.", "%", Part.Buttons, more = true, visible = glassOnly)
         g("paneShine", "Glass shine", "The diagonal gleam across the buttons.", "%", Part.Buttons, more = true, visible = glassOnly)
         g("paneEdge", "Edge glow", "The thin light along the glass edges.", "%", Part.Buttons, more = true, visible = glassOnly)
+        gChoice("onStyle", "Shuffle and Repeat when on", "How an active Shuffle or Repeat stands out: filled with colour, a glowing rim, or just a light.",
+            listOf("Filled", "Glow", "Light only"), Part.Buttons)
+        colour("onColor", "onHue", "Colour when on", "The colour of an active Shuffle or Repeat.", listOf(0) + solid, Part.Buttons, defaultName = "Green")
+        g("offDim", "Fade when off", "How faded Shuffle and Repeat look while off.", "%", Part.Buttons)
         hubToggle("hideButtonLabels", "Icons only", "Shuffle, Repeat, Queue and Playlist show icons without words.",
             Part.Buttons, { Hub.hideButtonLabels }, { Hub.hideButtonLabels = it }, more = true)
         hubToggle("themeInvertPress", "Opposite colours while held", "A button flips to the opposite colours while your finger is on it.",
@@ -237,7 +241,7 @@ object SettingsRegistry {
         g("barFrost", "Bar blur", "How blurry the background looks through the Up next bar and the tabs.", "dp", Part.Bars, visible = glassOnly)
         g("barTint", "Bar shade", "How white (or smoky) the Up next bar and tabs are.", "%", Part.Bars, visible = glassOnly)
         g("barRefract", "Bar bending", "How much the bars warp what's behind them.", "dp", Part.Bars, more = true, visible = glassOnly)
-        gChoice("statusIcons", "Status bar icons", "The time and battery at the top while Now Playing is open.", listOf("Auto", "White", "Black"), Part.Bars, visible = glassOnly)
+        gChoice("statusIcons", "Phone icons", "The clock, battery and the phone's buttons at the bottom while Now Playing is open. Auto picks black or white to suit the song.", listOf("Auto", "White", "Black"), Part.Bars, visible = glassOnly)
 
         // Cover
         gChoice("artEdgeColor", "Outline colour", "The line around the cover art.", listOf("Auto", "White", "Black", "Cover"), Part.Cover)

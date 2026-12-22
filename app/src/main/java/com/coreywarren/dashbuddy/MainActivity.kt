@@ -7,6 +7,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 
 import androidx.compose.foundation.layout.statusBars
 
@@ -300,6 +301,14 @@ fun App(c: MediaController?) {
             .graphicsLayer { alpha = 1f - NowFade.fraction() },
         page = true,
     )
+    // Glass: the system navigation bar at the bottom continues the tabs' frosted strip.
+    if (glassNow) Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+            .graphicsLayer { alpha = 1f - NowFade.fraction() }
+    ) {
+        GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["barFrost"].dp, refract = GlassSettings["barRefract"].dp)
+        Box(Modifier.matchParentSize().background(NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)))
+    }
     // Status bar icons (time, battery): white over Now Playing in Glass (Settings), black elsewhere.
     val hostView = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(hostView) {
@@ -307,12 +316,16 @@ fun App(c: MediaController?) {
         val ctl = androidx.core.view.WindowCompat.getInsetsController(win, hostView)
         androidx.compose.runtime.snapshotFlow {
             val overGlass = tab == Tab.Now && NowGlass.mode != GlassMode.None && NowFade.fraction() < 0.5f
-            if (!overGlass) true else when (GlassSettings["statusIcons"]) {
-                1 -> false
-                2 -> true
-                else -> NowGlass.mode == GlassMode.Light
+            // Pair(dark status icons, dark navigation icons)
+            if (!overGlass) true to true else when (GlassSettings["statusIcons"]) {
+                1 -> false to false
+                2 -> true to true
+                else -> (pageLum() > 0.55f) to (barLum() > 0.55f)
             }
-        }.collect { darkIcons -> ctl.isAppearanceLightStatusBars = darkIcons }
+        }.collect { (top, bottom) ->
+            ctl.isAppearanceLightStatusBars = top
+            ctl.isAppearanceLightNavigationBars = bottom
+        }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (c == null && PlayerLink.problem.isNotBlank()) {

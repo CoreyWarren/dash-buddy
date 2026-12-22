@@ -607,8 +607,31 @@ object Library {
 
 /** Splits a credit like "Bluenö, フレネシ, DAISUKE KAWAI" into separate artists (commas, including Japanese ones). */
 fun splitArtists(s: String): List<String> {
-    val names = s.split(',', '，', '、').map { it.trim() }.filter { it.isNotBlank() }
+    // Names that really have a comma are kept whole: swap them for a placeholder, split, then put them back.
+    var work = s
+    val kept = mutableListOf<String>()
+    for (n in COMMA_NAMES) {
+        val i = work.indexOf(n, ignoreCase = true)
+        if (i >= 0) { kept += work.substring(i, i + n.length); work = work.replaceRange(i, i + n.length, "\u0000${kept.size - 1}\u0000") }
+    }
+    val names = work.split(',', '，', '、').map { p ->
+        Regex("\u0000(\\d+)\u0000").replace(p) { kept[it.groupValues[1].toInt()] }.trim()
+    }.filter { it.isNotBlank() }
     val out = LinkedHashMap<String, String>()
     names.forEach { out.putIfAbsent(it.lowercase(), it) }
     return out.values.toList().ifEmpty { listOf("Unknown artist") }
 }
+
+/** Artists whose names contain a comma, so they are never split. Longer names first. */
+val COMMA_NAMES = listOf(
+    "Crosby, Stills, Nash & Young", "Crosby, Stills, Nash and Young",
+    "Dave Dee, Dozy, Beaky, Mick & Tich",
+    "Earth, Wind & Fire", "Earth, Wind and Fire",
+    "Crosby, Stills & Nash", "Crosby, Stills and Nash",
+    "Emerson, Lake & Palmer", "Emerson, Lake and Palmer",
+    "Blood, Sweat & Tears", "Blood, Sweat and Tears",
+    "Peter, Paul and Mary", "Peter, Paul & Mary",
+    "Tyler, the Creator",
+    "Black Country, New Road",
+    "Lambert, Hendricks & Ross", "Lambert, Hendricks and Ross", "Lambert, Hendricks & Bavan",
+).filter { ',' in it }.sortedByDescending { it.length }

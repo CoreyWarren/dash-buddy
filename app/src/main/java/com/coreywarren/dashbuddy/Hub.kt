@@ -141,6 +141,8 @@ object Hub {
         themeDetail = p.getInt("themeDetail", 0)
         npStyle = p.getInt("npStyle", 0)
         GlassSettings.load(p)
+        // Status bar icons now follow the song by default (once, for settings saved before that).
+        if (!p.getBoolean("statusAuto", false)) { GlassSettings.set("statusIcons", 0); p.edit().putBoolean("statusAuto", true).apply() }
         Presets.load(ctx)
     }
 
