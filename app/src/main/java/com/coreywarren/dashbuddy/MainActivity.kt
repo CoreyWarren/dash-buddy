@@ -95,10 +95,17 @@ class MainActivity : ComponentActivity() {
             previous?.uncaughtException(t, e)
         }
         val white = android.graphics.Color.WHITE
+        // Both system bars are see-through (the app draws what's behind them), so the glass shows
+        // under the phone's buttons too. Android's own white backing is turned off.
+        val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(white, white),
-            navigationBarStyle = SystemBarStyle.light(white, white),
+            statusBarStyle = SystemBarStyle.light(clear, clear),
+            navigationBarStyle = SystemBarStyle.light(clear, clear),
         )
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         Hub.load(this)
         LoopStore.init(this)
         Stats.init(this)

@@ -559,10 +559,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     }
 
     val changeArt: (@Composable () -> Unit) = {
-        IconBtn(Icons.Filled.Palette, "Edit the look") { LookEditor.open = !LookEditor.open; LookEditor.adjust = null }
+        IconBtn(Icons.Filled.Palette, "Edit the look") { LookEditor.open = !LookEditor.open; LookEditor.adjust = null; LookEditor.presets = false }
         if (art != null) IconBtn(Icons.Filled.AddPhotoAlternate, "Change artwork") { artPick.launch("image/*") }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LookEditor.open = false; LookEditor.adjust = null; GlassSettings.preview.clear() } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LookEditor.open = false; LookEditor.adjust = null; LookEditor.presets = false; GlassSettings.preview.clear() } }
 
     val portraitScroll = rememberScrollState()
     val landScroll = rememberScrollState()

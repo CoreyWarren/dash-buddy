@@ -73,10 +73,13 @@ object LookEditor {
     var group by mutableStateOf("title")
     var adjust by mutableStateOf<String?>(null)
     var more by mutableStateOf(false)
+    /** Showing the presets page instead of the settings. */
+    var presets by mutableStateOf(false)
     var height by mutableFloatStateOf(0.5f)
 
     fun openAt(d: Def?) {
         open = true
+        presets = false
         if (d?.part != null) { part = d.part; d.group?.let { group = it }; adjust = d.id; if (d.more) more = true } else adjust = null
     }
 }
@@ -484,12 +487,25 @@ fun LookEditorPanel() {
                 BackHandler { LookEditor.adjust = null }
                 return@Column
             }
+            if (LookEditor.presets) {
+                BackHandler { LookEditor.presets = false }
+                Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(Icons.Filled.ArrowBack, "Back to the settings") { LookEditor.presets = false }
+                    Cond("Saved looks", 22.sp, Modifier.weight(1f), color = Pal.Ink)
+                }
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    PresetList()
+                    Spacer(Modifier.height(20.dp))
+                }
+                return@Column
+            }
             BackHandler { LookEditor.open = false }
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cond("Look", 22.sp, Modifier.weight(1f), color = Pal.Ink)
+                val name = Presets.active.ifBlank { "Saved looks" } + if (Presets.changed()) " •" else ""
+                DButton({ LookEditor.presets = true }, minHeight = 40.dp) { Cond(name, 16.sp, maxLines = 1) }
                 IconBtn(Icons.Filled.Close, "Close the look editor") { LookEditor.open = false }
             }
-            PresetRow()
             val parts = Part.entries.filter { p -> SettingsRegistry.all.any { it.part == p && it.visible() } }
             LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(parts) { p -> Chip(p.title, LookEditor.part == p) { LookEditor.part = p; LookEditor.more = false } }
@@ -517,27 +533,36 @@ fun LookEditorPanel() {
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/**
+ * Saved looks, on their own page so they can't be hit by accident. Tapping a look only opens its
+ * menu; applying it is a second, deliberate tap, and Undo puts back the look you had.
+ */
 @Composable
-private fun PresetRow() {
+private fun PresetList() {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf<Preset?>(null) }
-    var naming by remember { mutableStateOf<String?>(null) } // "new" or the name being renamed
+    var naming by remember { mutableStateOf<String?>(null) }
     val changed = Presets.changed()
-    LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(Presets.list, key = { it.name }) { p ->
-            val on = Presets.active == p.name
-            DButton(
-                { Presets.apply(ctx, p) }, onLongClick = { menu = p },
-                bg = if (on) Pal.GreenTint else Pal.Card, fg = if (on) Pal.GreenInk else Pal.Ink, border = if (on) Pal.Green else Pal.Border, minHeight = 44.dp,
-            ) { Cond(p.name + if (on && changed) " •" else "", 17.sp) }
+    if (Presets.undo != null) DButton({ Presets.undoApply(ctx) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink, minHeight = 48.dp) {
+        Cond("Undo: go back to the look before ${Presets.active.ifBlank { "that" }}", 17.sp, maxLines = 1)
+    }
+    DButton({ naming = "new" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), minHeight = 48.dp) { Cond("Save the current look", 18.sp) }
+    if (changed) DButton({ Presets.byName(Presets.active)?.let { Presets.apply(ctx, it) } }, Modifier.fillMaxWidth().padding(bottom = 8.dp), minHeight = 48.dp) {
+        Cond("Revert to ${Presets.active} as saved", 18.sp, maxLines = 1)
+    }
+    Presets.list.forEach { p ->
+        val on = Presets.active == p.name
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { menu = p }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Cond(p.name, 19.sp, color = Pal.Ink)
+                Body(when { on && changed -> "In use, changed since"; on -> "In use"; p.builtIn -> "Built-in"; else -> "Yours" }, 13.sp)
+            }
+            if (on) Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Pal.Green))
         }
-        if (changed) item { DButton({ Presets.byName(Presets.active)?.let { Presets.apply(ctx, it) } }, minHeight = 44.dp) { Cond("Revert", 17.sp) } }
-        item { DButton({ naming = "new" }, minHeight = 44.dp) { Cond("+ Save", 17.sp) } }
     }
     menu?.let { p ->
         ActionMenu(p.name, if (p.builtIn) "Built-in look" else "Your look", onDismiss = { menu = null }, items = buildList {
-            add(MenuItem("Apply") { Presets.apply(ctx, p) })
+            add(MenuItem("Apply this look") { Presets.apply(ctx, p, remember = true) })
             if (!p.builtIn) {
                 add(MenuItem("Update with the current look") { Presets.update(ctx, p) })
                 add(MenuItem("Rename") { naming = p.name })

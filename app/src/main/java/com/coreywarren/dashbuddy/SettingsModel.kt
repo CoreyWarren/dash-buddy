@@ -378,7 +378,18 @@ object Presets {
         return now.any { (k, v) -> want[k] != v }
     }
 
-    fun apply(ctx: Context, p: Preset) { LookState.apply(p.values); active = p.name; Hub.save(ctx); persist(ctx) }
+    /** The look (and preset name) from before the last Apply, for Undo. */
+    var undo by mutableStateOf<Pair<Map<String, Int>, String>?>(null)
+
+    fun apply(ctx: Context, p: Preset, remember: Boolean = false) {
+        if (remember) undo = LookState.snapshot() to active
+        LookState.apply(p.values); active = p.name; Hub.save(ctx); persist(ctx)
+    }
+
+    fun undoApply(ctx: Context) {
+        val (v, name) = undo ?: return
+        LookState.apply(v); active = name; undo = null; Hub.save(ctx); persist(ctx)
+    }
 
     fun freeName(base: String): String {
         if (byName(base) == null) return base
