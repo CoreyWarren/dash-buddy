@@ -269,6 +269,8 @@ fun GlassScene(
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                 renderEffect = glassEffect(frostPx, refrPx, disperse, size.width, size.height, shaderHolder)
             }
+            // The page always has a solid base, so nothing behind it shows through (no cover yet, low Cover showing).
+            .drawBehind { if (page) drawRect(if (dark) Color(0xFF15171A) else Color.White) }
             .drawWithContent {
                 drawContent()
                 if (theme != null && fieldAlpha > 0f) {
