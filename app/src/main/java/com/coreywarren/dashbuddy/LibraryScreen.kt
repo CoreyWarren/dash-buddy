@@ -932,6 +932,31 @@ private fun GlassControls(save: () -> Unit) {
         Line("Bob with the beat", "fillBeat", "%")
     }
 
+    SectionLabel("Now Playing text", Modifier.padding(top = 8.dp))
+    var tg by remember { mutableStateOf("title") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextLook.groups.forEach { (k, label) -> Chip(label, tg == k, Modifier.weight(1f)) { tg = k } }
+    }
+    Colours("Text colour", "t_${tg}_col", "t_${tg}_hue", listOf(0) + solid)
+    Line("Outline thickness", "t_${tg}_line", "")
+    if (GlassSettings["t_${tg}_line"] > 0) {
+        Colours("Outline colour", "t_${tg}_lineCol", "t_${tg}_lineHue", listOf(0) + solid, "Opposite of text")
+        Line("Outline opacity", "t_${tg}_lineA", "%")
+    }
+    Line("Drop shadow", "t_${tg}_shadow", " dp")
+    if (GlassSettings["t_${tg}_shadow"] > 0) Line("Shadow darkness", "t_${tg}_shadowA", "%")
+    Line("Glow", "t_${tg}_glow", " dp")
+    if (GlassSettings["t_${tg}_glow"] > 0) {
+        Colours("Glow colour", "t_${tg}_glowCol", "t_${tg}_glowHue", listOf(0) + solid, "Text colour")
+        Line("Glow strength", "t_${tg}_glowA", "%")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0 to "Glow behind", 1 to "Glow in front").forEach { (v, label) ->
+                Chip(label, GlassSettings["t_${tg}_glowFront"] == v, Modifier.weight(1f)) { GlassSettings.set("t_${tg}_glowFront", v); save() }
+            }
+        }
+    }
+    Line("Glass shine on the letters", "t_${tg}_glass", "%")
+
     SectionLabel("Timeline", Modifier.padding(top = 8.dp))
     Line("Thickness", "seekThick", " dp")
     Colours("Played part", "seekPlayed", "seekPlayedHue", listOf(0) + solid, "Pattern")

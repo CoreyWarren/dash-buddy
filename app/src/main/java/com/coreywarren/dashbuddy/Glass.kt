@@ -161,7 +161,7 @@ object GlassSettings {
         "seekGlow" to intArrayOf(0, 0, 100, 1),
         "seekShine" to intArrayOf(100, 0, 300, 5),
         "seekBeat" to intArrayOf(0, 0, 100, 1),
-    )
+    ).apply { TextLook.allSpecs.forEach { (k, v) -> put(k, v) } }
     val values = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     operator fun get(k: String): Int = values[k] ?: spec[k]!![0]
     fun set(k: String, v: Int) { val s = spec[k]!!; values[k] = v.coerceIn(s[1], s[2]) }

@@ -273,10 +273,11 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         var showAlbumMenu by remember { mutableStateOf(false) }
         val cur = Library.tracks.firstOrNull { it.uri == s.mediaId }
         // Long titles and names scroll sideways, like a car radio.
-        Cond(
-            s.title.ifBlank { "Untitled" }, 28.sp,
+        val condStyle = { size: androidx.compose.ui.unit.TextUnit -> androidx.compose.ui.text.TextStyle(fontFamily = BarlowCond, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = size, lineHeight = size * 1.1f) }
+        val bodyStyle = androidx.compose.ui.text.TextStyle(fontFamily = Barlow, fontSize = 17.sp)
+        FancyText(
+            s.title.ifBlank { "Untitled" }, "title", condStyle(28.sp), onGlass(Pal.Ink),
             Modifier.fillMaxWidth().marquee().pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
-            color = onGlass(Pal.Ink),
         )
         if (showMenu) {
             if (cur != null) SongMenu(cur, c, onDismiss = { showMenu = false }, onFixCredits = null) else showMenu = false
@@ -291,27 +292,25 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             if (al != null) AlbumMenu(al, c, onDismiss = { showAlbumMenu = false }, onOpenNow = {}) else showAlbumMenu = false
         }
         Row(Modifier.fillMaxWidth().marquee()) {
-            Text(
-                s.artist,
+            FancyText(
+                s.artist, "artist", bodyStyle, onGlass(Pal.Dim),
                 Modifier.pointerInput(s.mediaId) {
                     detectTapGestures(
                         onTap = { cur?.let { if (it.groupArtist != "Unknown artist") { LibNav.showArtist(it.groupArtist) } } },
                         onLongPress = { showArtistMenu = true },
                     )
                 },
-                color = onGlass(Pal.Dim), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (s.album.isNotBlank()) {
-                Text("  ·  ", color = onGlass(Pal.Dim), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1)
-                Text(
-                    s.album,
+                FancyText("  ·  ", "artist", bodyStyle, onGlass(Pal.Dim))
+                FancyText(
+                    s.album, "album", bodyStyle, onGlass(Pal.Blue),
                     Modifier.pointerInput(s.mediaId) {
                         detectTapGestures(
                             onTap = { cur?.let { LibNav.showAlbum(it.albumKey) } },
                             onLongPress = { showAlbumMenu = true },
                         )
                     },
-                    color = onGlass(Pal.Blue), fontFamily = Barlow, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -323,11 +322,11 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             onRelease = { seek(it) },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Cond(fmt(pos, 2), 26.sp, color = onGlass(Pal.Ink))
+            FancyText(fmt(pos, 2), "time", condStyle(26.sp), onGlass(Pal.Ink))
             Spacer(Modifier.weight(1f))
             if (Hub.countShown > 0) Cond("${Hub.countShown}", 32.sp, color = Pal.GreenInk)
             Spacer(Modifier.weight(1f))
-            Cond("-" + fmt(dur - pos), 22.sp, color = onGlass(Pal.Dim))
+            FancyText("-" + fmt(dur - pos), "time", condStyle(22.sp), onGlass(Pal.Dim))
         }
         // Messages appear only when there's something to say, so the buttons stay put.
         if (say.isNotBlank()) Body(say, 14.sp, Modifier.padding(top = 2.dp), maxLines = 2)
