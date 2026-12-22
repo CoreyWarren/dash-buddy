@@ -1,6 +1,7 @@
 package com.coreywarren.dashbuddy
 
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipPath
 
 import androidx.compose.ui.graphics.Brush
 
@@ -306,7 +307,7 @@ fun PrecisionSeekBar(
                 }
                 body2.lineTo(c.x + ir, c.y + ir + 2f); body2.lineTo(c.x - ir, c.y + ir + 2f); body2.close()
                 val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, ir)) }
-                androidx.compose.ui.graphics.drawscope.clipPath(clip) {
+                clipPath(clip) {
                     val lc = pickColour(choice, GlassSettings["fillHue"], songTheme)
                     if (lc == null && fb != null) drawPath(body2, fb, alpha = la)
                     else {
