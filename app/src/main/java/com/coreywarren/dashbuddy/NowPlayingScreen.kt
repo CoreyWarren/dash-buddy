@@ -53,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -546,7 +547,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
     }
 
     val changeArt: (@Composable () -> Unit) = {
-        IconBtn(androidx.compose.material.icons.Icons.Filled.Palette, "Edit the look") { LookEditor.open = !LookEditor.open; LookEditor.adjust = null }
+        IconBtn(Icons.Filled.Palette, "Edit the look") { LookEditor.open = !LookEditor.open; LookEditor.adjust = null }
         if (art != null) IconBtn(Icons.Filled.AddPhotoAlternate, "Change artwork") { artPick.launch("image/*") }
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LookEditor.open = false; LookEditor.adjust = null; GlassSettings.preview.clear() } }
