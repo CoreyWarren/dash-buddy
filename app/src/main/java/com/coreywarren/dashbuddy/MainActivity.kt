@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.navigationBars
 
 import androidx.compose.foundation.layout.statusBars
 
