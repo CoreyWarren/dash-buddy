@@ -433,7 +433,7 @@ fun runSearch(text: String, all: List<Track>, playlists: List<Playlist>, ctx: Co
         }.sortedByDescending { it.second }.map { it.first }
     }
     val artists = if (q.isEmpty && !filtering) emptyList() else {
-        val pool = (if (filtering) songs else all).groupBy { it.groupArtist }.toList()
+        val pool = Library.artistsOf(if (filtering) songs else all)
         pool.mapNotNull { (name, list) ->
             if (q.isEmpty) return@mapNotNull Triple(name, list, 0f)
             val n = norm(name)

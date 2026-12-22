@@ -271,6 +271,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         // Hold the title for the song menu; tap the artist or album to go to it, hold for more.
         var showMenu by remember { mutableStateOf(false) }
         var showArtistMenu by remember { mutableStateOf(false) }
+        var menuArtist by remember { mutableStateOf<String?>(null) }
         var showAlbumMenu by remember { mutableStateOf(false) }
         val cur = Library.tracks.firstOrNull { it.uri == s.mediaId }
         // Long titles and names scroll sideways, like a car radio.
@@ -284,8 +285,9 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             if (cur != null) SongMenu(cur, c, onDismiss = { showMenu = false }, onFixCredits = null) else showMenu = false
         }
         if (showArtistMenu) {
-            val list = cur?.let { t -> Library.tracks.filter { it.groupArtist == t.groupArtist } }.orEmpty()
-            if (cur != null && list.isNotEmpty()) ArtistMenu(cur.groupArtist, list, c, onDismiss = { showArtistMenu = false }, onOpenNow = {})
+            val name = menuArtist ?: cur?.artistNames?.firstOrNull()
+            val list = if (name == null) emptyList() else Library.tracks.filter { name in it.artistNames }
+            if (cur != null && name != null && list.isNotEmpty()) ArtistMenu(name, list, c, onDismiss = { showArtistMenu = false }, onOpenNow = {})
             else showArtistMenu = false
         }
         if (showAlbumMenu) {
@@ -293,15 +295,21 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             if (al != null) AlbumMenu(al, c, onDismiss = { showAlbumMenu = false }, onOpenNow = {}) else showAlbumMenu = false
         }
         Row(Modifier.fillMaxWidth().marquee()) {
-            FancyText(
-                s.artist, "artist", bodyStyle, onGlass(Pal.Dim),
-                Modifier.pointerInput(s.mediaId) {
-                    detectTapGestures(
-                        onTap = { cur?.let { if (it.groupArtist != "Unknown artist") { LibNav.showArtist(it.groupArtist) } } },
-                        onLongPress = { showArtistMenu = true },
-                    )
-                },
-            )
+            // Each artist is tapped on its own: tap opens that artist, hold opens its menu.
+            val shownNames = splitArtists(s.artist.ifBlank { cur?.groupArtist.orEmpty() })
+            shownNames.forEachIndexed { i, n ->
+                if (i > 0) FancyText(", ", "artist", bodyStyle, onGlass(Pal.Dim))
+                FancyText(
+                    n, "artist", bodyStyle, onGlass(Pal.Dim),
+                    Modifier.pointerInput(s.mediaId, n) {
+                        fun target(): String? = cur?.let { t -> if (Library.tracks.any { n in it.artistNames }) n else t.artistNames.firstOrNull() }
+                        detectTapGestures(
+                            onTap = { target()?.let { if (it != "Unknown artist") LibNav.showArtist(it) } },
+                            onLongPress = { menuArtist = target(); showArtistMenu = true },
+                        )
+                    },
+                )
+            }
             if (s.album.isNotBlank()) {
                 FancyText("  ·  ", "artist", bodyStyle, onGlass(Pal.Dim))
                 FancyText(

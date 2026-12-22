@@ -37,6 +37,8 @@ data class Track(
 ) {
     val shownArtist: String get() = artist.ifBlank { albumArtist.ifBlank { "Unknown artist" } }
     val groupArtist: String get() = albumArtist.ifBlank { artist.ifBlank { "Unknown artist" } }
+    /** Each artist on its own: "Sheena Ringo, Neko Saito" counts for both. */
+    val artistNames: List<String> get() = splitArtists(groupArtist)
     val shownAlbum: String get() = album.ifBlank { "Unknown album" }
     val albumKey: String get() = "$groupArtist|$shownAlbum"
     /** Same key Now Playing uses for artwork you add: per album, or per song if the album is unknown. */
@@ -207,7 +209,7 @@ object Library {
 
     /** Artist names already in the library, used to recognise them in messy titles. */
     fun knownArtists(): List<String> =
-        tracks.map { it.groupArtist }.filter { it != "Unknown artist" }.distinct()
+        tracks.flatMap { it.artistNames }.filter { it != "Unknown artist" }.distinct()
 
     fun setAddMode(ctx: Context, m: AddMode) {
         addMode = m
@@ -554,7 +556,8 @@ object Library {
     }.sortedWith(compareBy<Album>({ it.artist.lowercase() }, { it.title.lowercase() }))
 
     fun artistsOf(ts: List<Track>): List<Pair<String, List<Track>>> =
-        ts.groupBy { it.groupArtist }.toList().sortedBy { it.first.lowercase() }
+        ts.flatMap { t -> t.artistNames.map { it to t } }
+            .groupBy({ it.first }, { it.second }).toList().sortedBy { it.first.lowercase() }
 
     fun play(c: MediaController?, list: List<Track>, index: Int, shuffle: Boolean = false) {
         DebugLog.log("ui", "play list size=${list.size} index=$index shuffle=$shuffle connected=${c != null} song=${list.getOrNull(index)?.title}")
@@ -599,4 +602,13 @@ object Library {
         }
         DebugLog.log("ui", "after play(): " + DebugLog.describe(cc))
     }
+}
+
+
+/** Splits a credit like "Bluenö, フレネシ, DAISUKE KAWAI" into separate artists (commas, including Japanese ones). */
+fun splitArtists(s: String): List<String> {
+    val names = s.split(',', '，', '、').map { it.trim() }.filter { it.isNotBlank() }
+    val out = LinkedHashMap<String, String>()
+    names.forEach { out.putIfAbsent(it.lowercase(), it) }
+    return out.values.toList().ifEmpty { listOf("Unknown artist") }
 }

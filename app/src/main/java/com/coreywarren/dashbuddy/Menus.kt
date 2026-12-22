@@ -199,7 +199,7 @@ fun SongMenu(
         add(MenuItem("Edit song details", Icons.Filled.Edit) { if (onFixCredits != null) onFixCredits() else Edit.open(t.uri) })
         addAll(extra)
         if (t.album.isNotBlank()) add(MenuItem("Go to album · ${t.album}", Icons.Filled.Album) { LibNav.showAlbum(t.albumKey) })
-        if (artist.isNotBlank()) add(MenuItem("Go to artist · $artist", Icons.Filled.Person) { LibNav.showArtist(t.groupArtist) })
+        if (artist.isNotBlank()) t.artistNames.forEach { n -> add(MenuItem("Go to artist · $n", Icons.Filled.Person) { LibNav.showArtist(n) }) }
         if (t.album.isNotBlank()) add(MenuItem("Album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.goToAlbum(ctx, artist, t.album) })
         else if (artist.isNotBlank()) add(MenuItem("Find its album on YouTube Music", Icons.Filled.SmartDisplay, Pal.RedInk) { YtImport.lookUp(ctx, "$artist ${t.title}") })
         if (artist.isNotBlank()) add(MenuItem("More by $artist on YouTube Music", Icons.Filled.Search, Pal.RedInk) { YtImport.lookUp(ctx, artist) })
@@ -244,7 +244,11 @@ fun ArtistMenu(name: String, tracks: List<Track>, c: MediaController?, onDismiss
     if (renaming) {
         NameDialog("Rename artist", if (name == "Unknown artist") "" else name, "Rename", onDismiss = { renaming = false; onDismiss() }) { n ->
             // Every song by this artist gets the new name (kept as an edit; the files aren't changed).
-            Credits.setMany(tracks.associate { t -> t.uri to Credit(t.title, n, t.album) })
+            // Only this name changes in shared credits: "A, B" renaming B gives "A, NewB".
+            Credits.setMany(tracks.associate { t ->
+                val names = t.artistNames.map { if (it == name) n.trim() else it }
+                t.uri to Credit(t.title, if (t.artistNames.size > 1) names.joinToString(", ") else n, t.album)
+            })
             Library.refreshCredits()
             if (LibNav.artist == name) LibNav.artist = n
             renaming = false; onDismiss()
