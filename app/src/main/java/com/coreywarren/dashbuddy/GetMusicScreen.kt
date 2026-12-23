@@ -1,5 +1,8 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.filled.LibraryMusic
 
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -127,7 +130,7 @@ fun NetThumb(url: String, size: Dp = 56.dp) {
 }
 
 @Composable
-private fun TextBox(value: String, onChange: (String) -> Unit, hint: String, onGo: (() -> Unit)? = null) {
+private fun TextBox(value: String, onChange: (String) -> Unit, hint: String, onGo: (() -> Unit)? = null, endPad: androidx.compose.ui.unit.Dp = 12.dp) {
     BasicTextField(
         value, onChange,
         singleLine = true,
@@ -140,7 +143,7 @@ private fun TextBox(value: String, onChange: (String) -> Unit, hint: String, onG
             .clip(RoundedCornerShape(10.dp))
             .background(Pal.White)
             .border(2.dp, Pal.Border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .padding(start = 12.dp, end = endPad, top = 14.dp, bottom = 14.dp),
         decorationBox = { inner ->
             Box {
                 if (value.isEmpty()) Body(hint, 18.sp)
@@ -257,26 +260,25 @@ fun GetMusicScreen(c: androidx.media3.session.MediaController?) {
             } else {
                 // ----- Search, links and downloads -----
                 item {
-                    TextBox(YtImport.query, { YtImport.query = it }, "Artist, album or song", onGo = { YtImport.search(ctx) })
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip("Albums", YtImport.kind == "albums", Modifier.weight(1f)) { YtImport.kind = "albums" }
-                        Chip("Songs", YtImport.kind == "songs", Modifier.weight(1f)) { YtImport.kind = "songs" }
-                        Chip("Playlists", YtImport.kind == "playlists", Modifier.weight(1f)) { YtImport.kind = "playlists" }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    DButton({ YtImport.search(ctx) }, Modifier.fillMaxWidth(), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink) {
-                        Ic(Icons.Filled.Search, 22.dp); Cond("Search YouTube Music", 19.sp)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    SectionLabel("Or open a link")
-                    TextBox(YtImport.url, { YtImport.url = it }, "Playlist, album or song link", onGo = { YtImport.openLink(ctx) })
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // One row, so it stays visible above the keyboard: Paste (or Clear) on the left,
+                    // the link field with Open (magnifier) inside it on the right.
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val hasText = YtImport.url.isNotEmpty()
                         DButton({
-                            clipboard.getText()?.text?.let { t -> YtImport.url = YtImport.extractUrl(t) ?: t.trim() }
-                        }, Modifier.weight(1f)) { Ic(Icons.Filled.ContentPaste, 22.dp); Cond("Paste", 19.sp) }
-                        DButton({ YtImport.openLink(ctx) }, Modifier.weight(1f)) { Cond("Open link", 19.sp) }
+                            if (hasText) YtImport.url = ""
+                            else clipboard.getText()?.text?.let { t -> YtImport.url = YtImport.extractUrl(t) ?: t.trim() }
+                        }, Modifier.width(60.dp), minHeight = 56.dp, desc = if (hasText) "Clear" else "Paste") {
+                            Ic(if (hasText) Icons.Filled.Close else Icons.Filled.ContentPaste, 26.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            TextBox(YtImport.url, { YtImport.url = it }, "Playlist, album or song link", onGo = { YtImport.openLink(ctx) }, endPad = 48.dp)
+                            Box(
+                                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).clickable { YtImport.openLink(ctx) }
+                                    .semantics { contentDescription = "Open the link" },
+                                contentAlignment = Alignment.Center,
+                            ) { androidx.compose.material3.Icon(Icons.Filled.Search, null, Modifier.size(26.dp), tint = Pal.Ink) }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }

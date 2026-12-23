@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +95,13 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     var sortAlbums by rememberSaveable { mutableStateOf("az") }
     var sortArtists by rememberSaveable { mutableStateOf("az") }
     var tidyOpen by rememberSaveable { mutableStateOf(false) }
+    // Tidy up only shows when picked from the ⋯ menu (or while its filter is on).
+    var tidyShown by rememberSaveable { mutableStateOf(false) }
+    var libMenu by remember { mutableStateOf(false) }
+    // Tapping the chosen sort again flips it (Most played ↔ Least played, and so on).
+    var sortRev by rememberSaveable { mutableStateOf(false) }
+    var sortAlbumsRev by rememberSaveable { mutableStateOf(false) }
+    var sortArtistsRev by rememberSaveable { mutableStateOf(false) }
     var lastFix by remember { mutableStateOf<LastFix?>(null) }
     var needsOnly by rememberSaveable { mutableStateOf(false) }
     // The details editor opens over the whole app (see App), so it works from any screen.
@@ -113,7 +121,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     val tracks = Library.tracks
     val albums = remember(tracks) { Library.albumsOf(tracks) }
     val artists = remember(tracks) { Library.artistsOf(tracks) }
-    val songs = remember(tracks, sort, needsOnly) {
+    val songs = remember(tracks, sort, needsOnly, sortRev) {
         val base = if (needsOnly) tracks.filter { Library.needsCredits(it) } else tracks
         when (sort) {
             "played" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.secs ?: 0L }.thenBy { it.title.lowercase() })
@@ -121,28 +129,28 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
             "artist" -> base.sortedWith(compareBy<Track>({ it.shownArtist.lowercase() }, { it.title.lowercase() }))
             "recent" -> base.sortedWith(compareByDescending<Track> { Stats.get(it.uri)?.last ?: 0L }.thenBy { it.title.lowercase() })
             else -> base.sortedBy { it.title.lowercase() }
-        }
+        }.let { if (sortRev) it.reversed() else it }
     }
     fun plays(l: List<Track>) = l.sumOf { Stats.get(it.uri)?.plays ?: 0 }
     fun listened(l: List<Track>) = l.sumOf { Stats.get(it.uri)?.secs ?: 0L }
     fun lastPlayed(l: List<Track>) = l.maxOfOrNull { Stats.get(it.uri)?.last ?: 0L } ?: 0L
-    val sortedAlbums = remember(albums, sortAlbums) {
+    val sortedAlbums = remember(albums, sortAlbums, sortAlbumsRev) {
         when (sortAlbums) {
             "artist" -> albums
             "added" -> albums.sortedByDescending { a -> a.tracks.maxOf { it.modified } }
             "played" -> albums.sortedWith(compareByDescending<Album> { plays(it.tracks) }.thenBy { it.title.lowercase() })
             "recent" -> albums.sortedByDescending { lastPlayed(it.tracks) }
             else -> albums.sortedBy { it.title.lowercase() }
-        }
+        }.let { if (sortAlbumsRev) it.reversed() else it }
     }
-    val sortedArtists = remember(artists, sortArtists) {
+    val sortedArtists = remember(artists, sortArtists, sortArtistsRev) {
         when (sortArtists) {
             "count" -> artists.sortedByDescending { it.second.size }
             "played" -> artists.sortedWith(compareByDescending<Pair<String, List<Track>>> { plays(it.second) }.thenBy { it.first.lowercase() })
             "time" -> artists.sortedByDescending { listened(it.second) }
             "recent" -> artists.sortedByDescending { lastPlayed(it.second) }
             else -> artists
-        }
+        }.let { if (sortArtistsRev) it.reversed() else it }
     }
     val needCount = remember(tracks) { tracks.count { Library.needsCredits(it) } }
     val rawTitles = remember(Library.rawTracks) { Library.rawTracks.associate { it.uri to it.title } }
@@ -224,8 +232,18 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                     IconBtn(Icons.Filled.Add, "Add music") { showAdd = !showAdd }
                 }
                 if (Library.treeUri != null) {
-                    IconBtn(Icons.Filled.Refresh, "Rescan music folder") { scope.launch { Library.scan(ctx, force = true) } }
                     IconBtn(Icons.Filled.Settings, "Settings") { showSettings = true }
+                    IconBtn(Icons.Filled.MoreVert, "More") { libMenu = true }
+                    if (libMenu) ActionMenu("Library", Library.status, onDismiss = { libMenu = false }, items = buildList {
+                        val parts = listOfNotNull(
+                            if (needCount > 0) "$needCount without artist" else null,
+                            if (suggestions.isNotEmpty()) "${suggestions.size} names" else null,
+                        )
+                        if (parts.isNotEmpty()) add(MenuItem("Tidy up · " + parts.joinToString(" · ")) {
+                            section = "songs"; tidyShown = true; tidyOpen = true; LibNav.topTick++
+                        })
+                        add(MenuItem("Rescan music folder", Icons.Filled.Refresh) { scope.launch { Library.scan(ctx, force = true) } })
+                    })
                 }
             },
         )
@@ -300,7 +318,7 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             if (needsOnly) needsOnly = false
                             return@LaunchedEffect
                         }
-                        val before = 1 + (if (showAdd || emptyLib) 1 else 0) + (if (needCount > 0 || suggestions.isNotEmpty()) 1 else 0)
+                        val before = 1 + (if (showAdd || emptyLib) 1 else 0) + (if ((tidyShown || needsOnly) && (needCount > 0 || suggestions.isNotEmpty())) 1 else 0)
                         listState.animateScrollToItem((before + idx - 1).coerceAtLeast(0))
                         kotlinx.coroutines.delay(3000)
                         if (LibNav.focusSong == focus) LibNav.focusSong = null
@@ -310,15 +328,24 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                             Spacer(Modifier.height(10.dp))
                             // Sorting for whichever list is showing.
                             val options = if (section == "playlists") emptyList() else when (section) {
-                                "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
-                                "artists" -> listOf("az" to "A–Z", "played" to "Most played", "time" to "Most listened", "recent" to "Last played", "count" to "Most songs")
-                                else -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Last played", "added" to "Newest")
+                                "albums" -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Recent", "added" to "Newest")
+                                "artists" -> listOf("az" to "A–Z", "played" to "Most played", "time" to "Most listened", "recent" to "Recent", "count" to "Most songs")
+                                else -> listOf("az" to "A–Z", "artist" to "By artist", "played" to "Most played", "recent" to "Recent", "added" to "Newest")
                             }
                             val current = when (section) { "albums" -> sortAlbums; "artists" -> sortArtists; else -> sort }
+                            val rev = when (section) { "albums" -> sortAlbumsRev; "artists" -> sortArtistsRev; else -> sortRev }
+                            val flipped = mapOf("az" to "Z–A", "artist" to "By artist, Z–A", "played" to "Least played", "recent" to "Longest ago",
+                                "added" to "Oldest", "time" to "Least listened", "count" to "Fewest songs")
                             if (options.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 options.forEach { (k, label) ->
-                                    Chip(label, current == k) {
-                                        when (section) { "albums" -> sortAlbums = k; "artists" -> sortArtists = k; else -> sort = k }
+                                    val on = current == k
+                                    Chip(if (on && rev) (flipped[k] ?: label) + " ↑" else if (on) "$label ↓" else label, on) {
+                                        if (on) when (section) { "albums" -> sortAlbumsRev = !sortAlbumsRev; "artists" -> sortArtistsRev = !sortArtistsRev; else -> sortRev = !sortRev }
+                                        else when (section) {
+                                            "albums" -> { sortAlbums = k; sortAlbumsRev = false }
+                                            "artists" -> { sortArtists = k; sortArtistsRev = false }
+                                            else -> { sort = k; sortRev = false }
+                                        }
                                     }
                                 }
                             }
@@ -376,9 +403,9 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
                                 }
                             }
                             else -> {
-                                if (needCount > 0 || suggestions.isNotEmpty()) item {
+                                if ((tidyShown || needsOnly) && (needCount > 0 || suggestions.isNotEmpty())) item {
                                     TidyUp(
-                                        open = tidyOpen, onToggle = { tidyOpen = !tidyOpen },
+                                        open = tidyOpen, onToggle = { tidyOpen = !tidyOpen; if (!tidyOpen) { tidyShown = false; needsOnly = false } },
                                         needsOnly = needsOnly, needCount = needCount, onNeeds = { needsOnly = !needsOnly },
                                         onFixNext = { songs.firstOrNull { Library.needsCredits(it) }?.uri?.let { editUri = it } },
                                         suggestions = suggestions, openName = openName, onOpenName = { openName = if (openName == it) null else it },

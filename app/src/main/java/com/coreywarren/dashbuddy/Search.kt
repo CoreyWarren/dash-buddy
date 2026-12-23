@@ -267,7 +267,7 @@ fun highlight(text: String, q: Query): AnnotatedString {
 
 enum class SortBy(val label: String) {
     Best("Best match"), Title("Title"), Artist("Artist"), Album("Album"), Year("Year"),
-    Plays("Most played"), Listened("Time listened"), Recent("Last played"), Added("Date added"), Length("Length"),
+    Plays("Most played"), Listened("Time listened"), Recent("Recent"), Added("Date added"), Length("Length"),
 }
 
 object Search {

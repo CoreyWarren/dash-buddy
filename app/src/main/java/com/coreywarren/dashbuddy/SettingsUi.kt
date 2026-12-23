@@ -54,6 +54,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -69,18 +71,76 @@ object SettingsNav {
 /** The look editor over Now Playing. */
 object LookEditor {
     var open by mutableStateOf(false)
-    var part by mutableStateOf(Part.Style)
+    var part by mutableStateOf(Part.Overall)
     var group by mutableStateOf("title")
     var adjust by mutableStateOf<String?>(null)
     var more by mutableStateOf(false)
     /** Showing the presets page instead of the settings. */
     var presets by mutableStateOf(false)
-    var height by mutableFloatStateOf(0.5f)
+    /** How much of the screen the settings take; the rest is the preview window. */
+    var height by mutableFloatStateOf(0.55f)
+    /** How far the app is slid up inside the preview window (pixels). */
+    var pan by mutableFloatStateOf(0f)
+    var panMax = 0f
+
+    /**
+     * Moves the preview: positive moves the page up (shows lower parts). The Now Playing list scrolls
+     * first; once it's at its end, the whole screen slides up to bring the bottom bars into view.
+     * Coming back, the slide is undone first, then the list scrolls back. Returns what was used.
+     */
+    fun shiftBy(d: Float): Float {
+        var left = d
+        if (left > 0f) {
+            NowParts.scroll?.let { left -= it.dispatchRawDelta(left) }
+            val take = left.coerceAtMost(panMax - pan).coerceAtLeast(0f); pan += take; left -= take
+        } else if (left < 0f) {
+            val take = left.coerceAtLeast(-pan); pan += take; left -= take
+            NowParts.scroll?.let { left -= it.dispatchRawDelta(left) }
+        }
+        return d - left
+    }
 
     fun openAt(d: Def?) {
         open = true
         presets = false
-        if (d?.part != null) { part = d.part; d.group?.let { group = it }; adjust = d.id; if (d.more) more = true } else adjust = null
+        if (d?.part != null) { part = d.part; d.group?.let { group = it }; adjust = d.id } else adjust = null
+    }
+}
+
+/** Where parts of Now Playing are on screen, so the look editor's preview can pan to them. */
+object NowParts {
+    val y = HashMap<String, Float>()
+    var playlistBtn: Offset? = null
+    var scroll: androidx.compose.foundation.ScrollState? = null
+}
+
+fun Modifier.nowPart(name: String): Modifier = this.then(
+    Modifier.onGloballyPositioned { NowParts.y[name] = it.positionInRoot().y }
+)
+
+/** Colours for subsection headings, in turn. */
+private val SUB_COLOURS = listOf(Pal.Blue to Pal.BlueInk, Pal.Green to Pal.GreenInk, Pal.Violet to Pal.VioletInk, Pal.Amber to Pal.Ink, Pal.Red to Pal.RedInk)
+
+/** A subsection heading: a coloured bar and name, so groups stand apart without hiding anything. */
+@Composable
+fun SubHeading(name: String, index: Int) {
+    val (bar, ink) = SUB_COLOURS[index % SUB_COLOURS.size]
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(5.dp).height(20.dp).clip(RoundedCornerShape(3.dp)).background(bar))
+        Spacer(Modifier.width(8.dp))
+        Cond(name.uppercase(), 15.sp, color = ink)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f).height(2.dp).background(bar.copy(alpha = 0.35f)))
+    }
+}
+
+/** Settings in subsections, each with its own coloured heading. */
+@Composable
+fun DefsBySub(defs: List<Def>, onOpen: (Def) -> Unit) {
+    val subs = defs.map { it.sub }.distinct()
+    subs.forEachIndexed { i, sub ->
+        if (sub.isNotBlank()) SubHeading(sub, i)
+        defs.filter { it.sub == sub }.forEach { d -> SettingRow(d) { onOpen(d) } }
     }
 }
 
@@ -395,7 +455,7 @@ private fun PageContent(page: String, onChangeFolder: () -> Unit) {
         }
         "advanced" -> AdvancedContent()
     }
-    if (defs.isNotEmpty()) SetCard { defs.forEach { d -> SettingRow(d) { SettingsNav.adjust = d.id } } }
+    if (defs.isNotEmpty()) SetCard { DefsBySub(defs) { d -> SettingsNav.adjust = d.id } }
     if (page == "library") Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 10.dp)) {
         Library.tracks.take(4).forEach { Thumb(it, 64.dp) }
     }
@@ -463,24 +523,69 @@ private fun AdvancedContent() {
 
 @Composable
 fun LookEditorPanel() {
-    val ctx = LocalContext.current
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val fullH = constraints.maxHeight.toFloat()
+        val windowH = fullH * (1f - LookEditor.height)
+        LookEditor.panMax = fullH - windowH
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LookEditor.pan = 0f } }
+        // Pan to the part being edited.
+        val adj = LookEditor.adjust?.let { SettingsRegistry.byId(it) }
+        val target = adj?.anchor ?: adj?.part?.anchor ?: LookEditor.part.anchor
+        LaunchedEffect(target, LookEditor.height) {
+            kotlinx.coroutines.delay(60)
+            val d = when (target) {
+                "top" -> -(LookEditor.pan + (NowParts.scroll?.value ?: 0))
+                "bottom" -> fullH * 3f
+                else -> (NowParts.y[target] ?: return@LaunchedEffect) - windowH * 0.22f
+            }.toFloat()
+            var last = 0f
+            androidx.compose.animation.core.animate(0f, d, animationSpec = androidx.compose.animation.core.tween(380)) { v, _ ->
+                LookEditor.shiftBy(v - last); last = v
+            }
+        }
+        // The preview window: the real Now Playing, slid into view. Dragging here pans it;
+        // nothing in it can be pressed while editing.
+        Box(
+            Modifier.fillMaxWidth().height(with(androidx.compose.ui.platform.LocalDensity.current) { windowH.toDp() })
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            e.changes.forEach { ch ->
+                                if (ch.pressed && ch.previousPressed) LookEditor.shiftBy(ch.previousPosition.y - ch.position.y)
+                                ch.consume()
+                            }
+                        }
+                    }
+                }
+        ) {
+            // Where you are on the page.
+            val total = fullH + (NowParts.scroll?.maxValue ?: 0)
+            val at = (LookEditor.pan + (NowParts.scroll?.value ?: 0)) / total.coerceAtLeast(1f)
+            val shown = (windowH / total).coerceIn(0.05f, 1f)
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).width(5.dp).fillMaxHeight(0.9f)
+                    .clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = 0.18f))
+                    .drawBehind {
+                        drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(0f, size.height * at), androidx.compose.ui.geometry.Size(size.width, size.height * shown),
+                            androidx.compose.ui.geometry.CornerRadius(size.width / 2))
+                    }
+            )
+        }
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(LookEditor.height).clip(shape).background(Pal.White).border(1.dp, Pal.Line, shape)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(LookEditor.height).clip(shape).background(Pal.White).border(1.dp, Pal.Line, shape)
         ) {
-            // Handle: drag to make the panel taller or shorter.
+            // Handle: drag to give the preview or the settings more room.
             Box(
                 Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
-                    detectVerticalDragGestures { ch, dy -> ch.consume(); LookEditor.height = (LookEditor.height - dy / fullH).coerceIn(0.25f, 0.9f) }
+                    detectVerticalDragGestures { ch, dy -> ch.consume(); LookEditor.height = (LookEditor.height - dy / fullH).coerceIn(0.3f, 0.85f) }
                 },
                 contentAlignment = Alignment.Center,
             ) { Box(Modifier.width(44.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Pal.Border)) }
-            val adj = LookEditor.adjust?.let { SettingsRegistry.byId(it) }
             if (adj != null) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    if (adj.group != null) Body(TextLook.groups.first { it.first == adj.group }.second, 13.sp)
+                    Body(listOfNotNull(adj.part?.title, adj.group?.let { g -> TextLook.groups.first { it.first == g }.second }, adj.sub.ifBlank { null }).joinToString(" › "), 13.sp)
                     AdjustPanel(adj, onDone = { LookEditor.adjust = null }, showOff = true)
                     Spacer(Modifier.height(12.dp))
                 }
@@ -508,7 +613,7 @@ fun LookEditorPanel() {
             }
             val parts = Part.entries.filter { p -> SettingsRegistry.all.any { it.part == p && it.visible() } }
             LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(parts) { p -> Chip(p.title, LookEditor.part == p) { LookEditor.part = p; LookEditor.more = false } }
+                items(parts) { p -> Chip(p.title, LookEditor.part == p) { LookEditor.part = p } }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 if (LookEditor.part == Part.Text) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -517,15 +622,7 @@ fun LookEditorPanel() {
                 val defs = SettingsRegistry.all.filter {
                     it.part == LookEditor.part && it.visible() && (LookEditor.part != Part.Text || it.group == LookEditor.group)
                 }
-                defs.filter { !it.more }.forEach { d -> SettingRow(d) { LookEditor.adjust = d.id } }
-                val extra = defs.filter { it.more }
-                if (extra.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { LookEditor.more = !LookEditor.more }, verticalAlignment = Alignment.CenterVertically) {
-                        Body(if (LookEditor.more) "Less" else "More: " + extra.joinToString(", ") { it.label.lowercase() }, 15.sp, Modifier.weight(1f), maxLines = 1)
-                        Icon(if (LookEditor.more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = Pal.Dim)
-                    }
-                    if (LookEditor.more) extra.forEach { d -> SettingRow(d) { LookEditor.adjust = d.id } }
-                }
+                DefsBySub(defs) { d -> LookEditor.adjust = d.id }
                 if (defs.isEmpty()) Body("Nothing to adjust here with the current style.", 15.sp, Modifier.padding(vertical = 12.dp))
                 Spacer(Modifier.height(20.dp))
             }

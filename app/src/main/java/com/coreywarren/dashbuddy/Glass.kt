@@ -161,6 +161,19 @@ object GlassSettings {
         "seekGlow" to intArrayOf(0, 0, 100, 1),
         "seekShine" to intArrayOf(100, 0, 300, 5),
         "seekBeat" to intArrayOf(0, 0, 100, 1),
+        "playMatch" to intArrayOf(0, 0, 1, 1),
+        // Pop-ups (Settings → Pop-ups)
+        "pop_on" to intArrayOf(1, 0, 1, 1),
+        "pop_words" to intArrayOf(1, 0, 1, 1),
+        "pop_size" to intArrayOf(100, 60, 200, 5),
+        "pop_time" to intArrayOf(1300, 400, 4000, 100),
+        "pop_glass" to intArrayOf(0, 0, 1, 1),
+        "pop_ok" to intArrayOf(0, 0, 12, 1),
+        "pop_okHue" to intArrayOf(140, 0, 360, 5),
+        "pop_info" to intArrayOf(0, 0, 12, 1),
+        "pop_infoHue" to intArrayOf(215, 0, 360, 5),
+        "pop_bad" to intArrayOf(0, 0, 12, 1),
+        "pop_badHue" to intArrayOf(0, 0, 360, 5),
         // Shuffle and Repeat while on
         "onStyle" to intArrayOf(0, 0, 2, 1),
         "onColor" to intArrayOf(0, 0, 12, 1),
@@ -270,6 +283,8 @@ fun GlassScene(
     val dark = NowGlass.mode == GlassMode.Dark
     val density = androidx.compose.ui.platform.LocalDensity.current
     val o = androidx.compose.runtime.remember { FloatArray(2) }
+    // Bumped when the pane moves, so its view of the scene is redrawn (panning the look editor's preview).
+    val moved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val shaderHolder = androidx.compose.runtime.remember { arrayOfNulls<Any>(1) }
     val field = androidx.compose.runtime.remember { NoiseBrush() }
     val coverPx = with(density) { coverBlur.toPx() }
@@ -283,7 +298,7 @@ fun GlassScene(
     // over both; then the whole window is frosted (extra blur) and bent (refraction) as one piece of glass.
     androidx.compose.foundation.layout.Box(
         modifier
-            .androidxOnPlaced(o)
+            .androidxOnPlaced(o, moved)
             .graphicsLayer {
                 clip = true
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
@@ -293,6 +308,7 @@ fun GlassScene(
             .drawBehind { if (page) drawRect(if (dark) Color(0xFF15171A) else Color.White) }
             .drawWithContent {
                 drawContent()
+                moved.intValue
                 if (theme != null && fieldAlpha > 0f) {
                     val b = field.brush
                     val cols = fieldColors?.invoke(theme) ?: theme.glassField()
@@ -308,6 +324,7 @@ fun GlassScene(
             Modifier.matchParentSize()
                 .graphicsLayer { renderEffect = glassEffect(coverPx, 0f, 0f, size.width, size.height, arrayOfNulls(1)) }
                 .drawBehind {
+                    moved.intValue
                     val img = art
                     if (img != null && coverAlpha > 0f) {
                         val sw = NowGlass.rootW; val sh = NowGlass.rootH
@@ -326,8 +343,11 @@ fun GlassScene(
     }
 }
 
-private fun Modifier.androidxOnPlaced(o: FloatArray): Modifier = this.then(
-    Modifier.onGloballyPositioned { val p = it.positionInRoot(); o[0] = p.x; o[1] = p.y }
+private fun Modifier.androidxOnPlaced(o: FloatArray, moved: androidx.compose.runtime.MutableIntState): Modifier = this.then(
+    Modifier.onGloballyPositioned {
+        val p = it.positionInRoot()
+        if (p.x != o[0] || p.y != o[1]) { o[0] = p.x; o[1] = p.y; moved.intValue++ }
+    }
 )
 
 

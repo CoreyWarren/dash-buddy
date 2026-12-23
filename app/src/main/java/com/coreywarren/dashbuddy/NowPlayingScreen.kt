@@ -281,6 +281,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         // Long titles and names scroll sideways, like a car radio.
         val condStyle = { size: androidx.compose.ui.unit.TextUnit -> androidx.compose.ui.text.TextStyle(fontFamily = BarlowCond, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = size, lineHeight = size * 1.1f) }
         val bodyStyle = androidx.compose.ui.text.TextStyle(fontFamily = Barlow, fontSize = 17.sp)
+        Spacer(Modifier.nowPart("title"))
         FancyText(
             s.title.ifBlank { "Untitled" }, "title", condStyle(28.sp), onGlass(Pal.Ink),
             Modifier.fillMaxWidth().marquee().pointerInput(s.mediaId) { detectTapGestures(onLongPress = { showMenu = true }) },
@@ -328,6 +329,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             }
         }
 
+        Spacer(Modifier.nowPart("timeline"))
         PrecisionSeekBar(
             modifier = pull.exclude(),
             position = pos, duration = dur, a = Hub.a, b = Hub.b, rangeEnd = rangeEnd, vibrate = Hub.vibrate,
@@ -347,6 +349,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         Spacer(Modifier.height(8.dp))
 
         // Previous, play, next
+        Spacer(Modifier.nowPart("buttons"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DButton({
                 val cc = c ?: return@DButton
@@ -368,6 +371,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         }
         Spacer(Modifier.height(10.dp))
 
+        Spacer(Modifier.nowPart("toggles"))
         // Shuffle, repeat, the queue and Add to playlist
         var addToPlaylist by remember { mutableStateOf(false) }
         if (addToPlaylist) {
@@ -378,7 +382,10 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
             val shuf = QueueOps.shuffled
             SmallToggle(Icons.Filled.Shuffle, "Shuffle", shuf, Modifier.weight(1f), toggle = true) { QueueOps.setShuffle(c, !shuf) }
             SmallToggle(Icons.Filled.QueueMusic, "Queue", false, Modifier.weight(1f)) { showQueue = true }
-            SmallToggle(Icons.Filled.PlaylistAdd, "Playlist", false, Modifier.weight(1f)) { addToPlaylist = true }
+            SmallToggle(Icons.Filled.PlaylistAdd, "Playlist", false, Modifier.weight(1f).onGloballyPositioned {
+                // Pop-ups about adding to a playlist rise from just above this button.
+                NowParts.playlistBtn = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, 0f)
+            }) { Popups.anchor = NowParts.playlistBtn; addToPlaylist = true }
             val rep = s.repeat
             SmallToggle(
                 if (rep == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
@@ -612,8 +619,9 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
                     // The artwork shrinks if needed so everything down to Shuffle and Repeat fits on screen.
                     // About 350 dp is needed below the artwork for the title, seek bar and buttons.
                     val artSize = minOf(maxWidth - 32.dp, maxHeight - 366.dp).coerceAtLeast(160.dp)
+                    androidx.compose.runtime.SideEffect { NowParts.scroll = portraitScroll }
                     Column(Modifier.fillMaxSize().verticalScroll(portraitScroll).padding(horizontal = 16.dp)) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp).nowPart("cover"))
                         Artwork(
                             art, onAdd = { artPick.launch("image/*") }, onSkip = { skip(it) },
                             modifier = Modifier.size(artSize).align(Alignment.CenterHorizontally),

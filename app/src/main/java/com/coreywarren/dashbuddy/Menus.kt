@@ -272,7 +272,10 @@ fun AddToPlaylistDialog(tracks: List<Track>, onDismiss: () -> Unit) {
     var naming by remember { mutableStateOf(Playlists.list.isEmpty()) }
     if (naming) {
         NameDialog("New playlist", "", "Create", onDismiss = onDismiss) { name ->
-            scope.launch { Playlists.create(ctx, name, tracks) }
+            AppScope.launch {
+                val p = Playlists.create(ctx, name, tracks)
+                if (p != null) Popups.ok("New playlist ${p.name}", Icons.Filled.PlaylistAdd) else Popups.bad("Couldn't make the playlist")
+            }
             onDismiss()
         }
         return
@@ -280,7 +283,12 @@ fun AddToPlaylistDialog(tracks: List<Track>, onDismiss: () -> Unit) {
     val items = buildList {
         add(MenuItem("New playlist", Icons.Filled.PlaylistAdd, Pal.GreenInk) { naming = true })
         Playlists.list.forEach { p ->
-            add(MenuItem("${p.name} · ${p.entries.size}") { scope.launch { Playlists.add(ctx, p.id, tracks) } })
+            add(MenuItem("${p.name} · ${p.entries.size}") {
+                AppScope.launch {
+                    val r = Playlists.add(ctx, p.id, tracks)
+                    if (r == null) Popups.bad("Couldn't add to ${p.name}") else popPlaylistResult(p.name, r.first, r.second)
+                }
+            })
         }
     }
     ActionMenu(

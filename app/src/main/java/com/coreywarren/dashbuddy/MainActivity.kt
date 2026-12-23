@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 
 import androidx.compose.foundation.layout.statusBars
 
@@ -305,13 +306,15 @@ fun App(c: MediaController?) {
     ) {
     // Glass: the status bar area shows the scene too.
     if (glassNow) GlassScene(
-        Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+        Modifier.offset { androidx.compose.ui.unit.IntOffset(0, if (LookEditor.open) -LookEditor.pan.toInt() else 0) }
+            .fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
             .graphicsLayer { alpha = 1f - NowFade.fraction() },
         page = true,
     )
     // Glass: the system navigation bar at the bottom continues the tabs' frosted strip.
     if (glassNow) Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+        Modifier.align(Alignment.BottomCenter).offset { androidx.compose.ui.unit.IntOffset(0, if (LookEditor.open) -LookEditor.pan.toInt() else 0) }
+            .fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
             .graphicsLayer { alpha = 1f - NowFade.fraction() }
     ) {
         GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["barFrost"].dp, refract = GlassSettings["barRefract"].dp)
@@ -335,7 +338,9 @@ fun App(c: MediaController?) {
             ctl.isAppearanceLightNavigationBars = bottom
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    // While the look editor is open the app slides up inside its preview window (see LookEditorPanel).
+    val slide = Modifier.offset { androidx.compose.ui.unit.IntOffset(0, if (LookEditor.open) -LookEditor.pan.toInt() else 0) }
+    Column(Modifier.fillMaxSize().then(slide).safeDrawingPadding()) {
         if (c == null && PlayerLink.problem.isNotBlank()) {
             val act = androidx.compose.ui.platform.LocalContext.current as? MainActivity
             Column(Modifier.fillMaxWidth().background(Pal.White).padding(12.dp)) {
@@ -390,8 +395,6 @@ fun App(c: MediaController?) {
                     holder.SaveableStateProvider(Tab.Now.name) {
                         NowPlayingScreen(c, s, onBack = { tab = prevTab })
                     }
-                    // The look editor sits over the bottom of Now Playing; the screen above is the preview.
-                    if (LookEditor.open) LookEditorPanel()
                 }
             }
         }
@@ -404,6 +407,9 @@ fun App(c: MediaController?) {
             } else tab = t
         }
     }
+    // The look editor covers the whole screen: preview window on top, settings below.
+    if (LookEditor.open && tab == Tab.Now) LookEditorPanel()
+    PopupLayer()
     }
     BackHandler(enabled = tab != Tab.Library && !(tab == Tab.Get && YtImport.view != null)) {
         tab = if (tab == Tab.Now) prevTab else Tab.Library

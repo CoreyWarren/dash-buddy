@@ -183,11 +183,12 @@ object Playlists {
         list = loaded
     }
 
-    private suspend fun change(ctx: Context, id: String, edit: (Playlist) -> Playlist) = io.withLock {
-        val p = list.firstOrNull { it.id == id } ?: return@withLock
+    /** Changes a playlist and saves it. Returns false if it wasn't found or couldn't be saved. */
+    private suspend fun change(ctx: Context, id: String, edit: (Playlist) -> Playlist): Boolean = io.withLock {
+        val p = list.firstOrNull { it.id == id } ?: return@withLock false
         val np = edit(p)
         list = list.map { if (it.id == id) np else it }
-        withContext(Dispatchers.IO) { runCatching { write(ctx, np) } }
+        withContext(Dispatchers.IO) { runCatching { write(ctx, np) }.isSuccess }
     }
 
     suspend fun create(ctx: Context, name: String, tracks: List<Track>): Playlist? = io.withLock {
@@ -211,7 +212,19 @@ object Playlists {
         made
     }
 
-    suspend fun add(ctx: Context, id: String, tracks: List<Track>) = change(ctx, id) { it.copy(entries = it.entries + tracks.map { t -> entryOf(t) }) }
+    /** Adds the songs that aren't in the playlist yet. Returns (added, already there), or null if it failed. */
+    suspend fun add(ctx: Context, id: String, tracks: List<Track>): Pair<Int, Int>? {
+        var result: Pair<Int, Int>? = null
+        val ok = runCatching {
+            change(ctx, id) { p ->
+                val have = p.entries.map { it.fp }.filter { it.isNotBlank() }.toSet() + p.entries.map { it.path }.toSet()
+                val fresh = tracks.distinctBy { it.uri }.filter { t -> t.fp !in have && pathOf(t) !in have }
+                result = fresh.size to (tracks.distinctBy { it.uri }.size - fresh.size)
+                p.copy(entries = p.entries + fresh.map { t -> entryOf(t) })
+            }
+        }.getOrDefault(false)
+        return if (ok) result else null
+    }
 
     suspend fun removeAt(ctx: Context, id: String, index: Int) = change(ctx, id) {
         it.copy(entries = it.entries.filterIndexed { i, _ -> i != index })

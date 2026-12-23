@@ -84,11 +84,14 @@ fun DButton(
         // Glass: a window onto the scene behind (frosted and bent like glass), a tint, then the
         // reflection and edges, with the icon on top.
         val isPlay = bg == Pal.Ink
+        // Settings: Play can use the same see-through glass as the other buttons.
+        val playMatch = isPlay && GlassSettings["playMatch"] == 1
+        val paneInk = if (playMatch) (if (glass == GlassMode.Dark) Color.White else Pal.Ink) else ink
         Box(
             modifier.heightIn(min = minHeight).clip(RoundedCornerShape(GlassRadius)).then(click),
             propagateMinConstraints = true,
         ) {
-            if (isPlay) {
+            if (isPlay && !playMatch) {
                 if (theme != null && Hub.themePlay) {
                     GlassScene(
                         Modifier.matchParentSize(),
@@ -106,11 +109,12 @@ fun DButton(
                 GlassScene(
                     Modifier.matchParentSize(),
                     extraBlur = GlassSettings["paneFrost"].dp,
-                    refract = GlassSettings["paneRefract"].dp,
+                    refract = if (playMatch) GlassSettings["playRefract"].dp else GlassSettings["paneRefract"].dp,
                     // "Other buttons" colour strength: how much of the colour field shows through these panes.
-                    fieldAlpha = (GlassSettings["bgPattern"] / 100f) * (Hub.themeStrength / 100f).coerceIn(0f, 3f),
+                    fieldAlpha = (GlassSettings["bgPattern"] / 100f) *
+                        ((if (playMatch) (if (Hub.themePlay) Hub.playStrength else 0) else Hub.themeStrength) / 100f).coerceIn(0f, 3f),
                 )
-                Box(Modifier.matchParentSize().background(if (bg == Pal.Card || bg == Pal.White) glass.tint() else fill.copy(alpha = 0.5f)))
+                Box(Modifier.matchParentSize().background(if (playMatch || bg == Pal.Card || bg == Pal.White) glass.tint() else fill.copy(alpha = 0.5f)))
             }
             Box(Modifier.matchParentSize().glassFinish(glass, pressed, glow))
             Row(
@@ -118,7 +122,7 @@ fun DButton(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompositionLocalProvider(LocalContentColor provides ink) { content() }
+                CompositionLocalProvider(LocalContentColor provides paneInk) { content() }
             }
         }
         return
