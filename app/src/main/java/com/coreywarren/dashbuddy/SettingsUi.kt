@@ -575,6 +575,8 @@ fun LookEditorPanel() {
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(LookEditor.height).clip(shape).background(Pal.White).border(1.dp, Pal.Line, shape)
+                // Touches on the panel never reach the page underneath.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
         ) {
             // Handle: drag to give the preview or the settings more room.
             Box(
