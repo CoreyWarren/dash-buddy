@@ -475,6 +475,28 @@ object Presets {
         list[i] = Preset(n, p.values); if (active == p.name) active = n; persist(ctx)
     }
 
+    /** A look as text, to send to someone (or back up). Only what differs from the defaults. */
+    fun export(p: Preset): String {
+        val d = LookState.defaults()
+        val v = JSONObject()
+        p.values.forEach { (k, x) -> if (d[k] != x) v.put(k, x) }
+        return JSONObject().put("dashbuddy_look", 1).put("name", p.name).put("v", v).toString()
+    }
+
+    /** Adds a look from text made by [export]. Returns its name, or null if the text isn't a look. */
+    fun import(ctx: Context, text: String): String? = runCatching {
+        val start = text.indexOf('{'); val end = text.lastIndexOf('}')
+        val o = JSONObject(text.substring(start, end + 1))
+        if (!o.has("v")) return@runCatching null
+        val v = o.getJSONObject("v")
+        val known = LookState.defaults()
+        val values = v.keys().asSequence().filter { it in known }.associateWith { v.getInt(it) }
+        val name = freeName(o.optString("name").ifBlank { "Imported look" })
+        list += Preset(name, LookState.defaults() + values)
+        persist(ctx)
+        name
+    }.getOrNull()
+
     fun duplicate(ctx: Context, p: Preset) { list += Preset(freeName(p.name + " copy"), p.values); persist(ctx) }
 
     fun delete(ctx: Context, p: Preset) {
