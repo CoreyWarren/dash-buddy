@@ -257,8 +257,17 @@ fun GetMusicScreen(c: androidx.media3.session.MediaController?) {
                         waiting > 0 -> DButton({ download() }, Modifier.fillMaxWidth(), bg = Pal.Amber, fg = Pal.Ink, border = Pal.Amber, minHeight = 64.dp) {
                             Ic(Icons.Filled.Download, 28.dp); Cond("Not downloaded yet · Download $waiting", 22.sp)
                         }
-                        busy > 0 -> DButton({}, Modifier.fillMaxWidth(), bg = Pal.BlueTint, fg = Pal.BlueInk, border = Pal.Blue, minHeight = 64.dp) {
-                            CircularProgressIndicator(Modifier.size(24.dp), color = Pal.BlueInk, strokeWidth = 3.dp); Cond("Downloading · $busy left", 22.sp)
+                        // While it downloads: what's left, and one tap to cancel everything from this link.
+                        busy > 0 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DButton({}, Modifier.weight(1f), bg = Pal.BlueTint, fg = Pal.BlueInk, border = Pal.Blue, minHeight = 64.dp) {
+                                CircularProgressIndicator(Modifier.size(24.dp), color = Pal.BlueInk, strokeWidth = 3.dp); Cond("Downloading · $busy left", 21.sp)
+                            }
+                            DButton({
+                                view.entries.filter { YtImport.state[it.id] == ItemState.Queued || YtImport.state[it.id] == ItemState.Downloading }
+                                    .forEach { YtImport.cancel(it.id) }
+                            }, bg = Pal.Red, fg = Pal.White, border = Pal.Red, minHeight = 64.dp, desc = "Cancel all downloads from this link") {
+                                Ic(Icons.Filled.Close, 26.dp); Cond("Cancel all", 20.sp)
+                            }
                         }
                         else -> DButton({}, Modifier.fillMaxWidth(), bg = Pal.GreenTint, fg = Pal.GreenInk, border = Pal.Green, minHeight = 64.dp) {
                             Ic(Icons.Filled.CheckCircle, 28.dp); Cond("All in your library", 22.sp)
