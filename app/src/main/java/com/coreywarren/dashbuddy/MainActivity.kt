@@ -1,5 +1,19 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.draw.clipToBounds
+
+import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.imePadding
+
+import androidx.compose.foundation.layout.safeDrawing
+
+import androidx.compose.foundation.layout.only
+
+import androidx.compose.foundation.layout.WindowInsetsSides
+
+import androidx.compose.foundation.layout.windowInsetsPadding
+
 import androidx.compose.ui.graphics.Color
 
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -311,15 +325,6 @@ fun App(c: MediaController?) {
             .graphicsLayer { alpha = 1f - NowFade.fraction() },
         page = true,
     )
-    // Glass: the system navigation bar at the bottom continues the tabs' frosted strip.
-    if (glassNow) Box(
-        Modifier.align(Alignment.BottomCenter).offset { androidx.compose.ui.unit.IntOffset(0, if (LookEditor.open) -LookEditor.pan.toInt() else 0) }
-            .fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
-            .graphicsLayer { alpha = 1f - NowFade.fraction() }
-    ) {
-        GlassScene(Modifier.matchParentSize(), extraBlur = GlassSettings["barFrost"].dp, refract = GlassSettings["barRefract"].dp)
-        Box(Modifier.matchParentSize().background(NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)))
-    }
     // Status bar icons (time, battery): white over Now Playing in Glass (Settings), black elsewhere.
     val hostView = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(hostView) {
@@ -340,7 +345,13 @@ fun App(c: MediaController?) {
     }
     // While the look editor is open the app slides up inside its preview window (see LookEditorPanel).
     val slide = Modifier.offset { androidx.compose.ui.unit.IntOffset(0, if (LookEditor.open) -LookEditor.pan.toInt() else 0) }
-    Column(Modifier.fillMaxSize().then(slide).safeDrawingPadding()) {
+    // The bottom is handled by the tab bar itself, which reaches down behind the phone's buttons
+    // (so that strip is always the tab bar's own background, never white or overlapped).
+    Column(
+        Modifier.fillMaxSize().then(slide)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .imePadding()
+    ) {
         if (c == null && PlayerLink.problem.isNotBlank()) {
             val act = androidx.compose.ui.platform.LocalContext.current as? MainActivity
             Column(Modifier.fillMaxWidth().background(Pal.White).padding(12.dp)) {
@@ -351,7 +362,7 @@ fun App(c: MediaController?) {
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // Each tab keeps its state (open album, scroll position) while you're on another tab.
             // While Now Playing is open, the screen you came from (and the mini player) stay loaded
             // underneath it, so swiping Now Playing down reveals them exactly as they were.
@@ -398,6 +409,7 @@ fun App(c: MediaController?) {
                 }
             }
         }
+        if (landscape && tab == Tab.Now) Spacer(Modifier.navigationBarsPadding())
         if (!(landscape && tab == Tab.Now)) BottomNav(tab, prevTab, glassNow) { t ->
             if (t == tab) when (t) {
                 // Tapping the tab you're on takes you to its top.
@@ -408,6 +420,7 @@ fun App(c: MediaController?) {
         }
     }
     // The look editor covers the whole screen: preview window on top, settings below.
+    if (tab == Tab.Now) SkipFlashLayer()
     if (LookEditor.open && tab == Tab.Now) LookEditorPanel()
     PopupLayer()
     }
@@ -514,7 +527,8 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
     }
     Row(
         Modifier.fillMaxWidth().background(if (glass) Color.Transparent else Pal.White)
-            .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) },
+            .drawBehind { drawRect(Pal.Line, size = Size(size.width, 1.dp.toPx())) }
+            .navigationBarsPadding(),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         NavItem(Icons.Filled.LibraryMusic, "Library", lit(Tab.Library), onGlass, Modifier.weight(1f)) { onSelect(Tab.Library) }

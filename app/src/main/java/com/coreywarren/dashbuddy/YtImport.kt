@@ -323,11 +323,12 @@ object YtImport {
     }
 
     /** Opens an album, playlist or song link and shows its songs. */
-    fun openLink(ctx: Context, link: String = url, placeholder: YtCollection? = null) {
+    /** Opens a link. With [auto], every song in it starts downloading as soon as the list is known. */
+    fun openLink(ctx: Context, link: String = url, placeholder: YtCollection? = null, auto: Boolean = false) {
         val raw = link.trim()
         if (raw.isEmpty()) return
         val target = normalize(raw)
-        opened[target]?.let { showCollection(it, isList = it.entries.size > 1 || target.contains("list=")); return }
+        opened[target]?.let { showCollection(it, isList = it.entries.size > 1 || target.contains("list=")); if (auto) enqueue(ctx); return }
         autoGet = null
         // Show the album straight away (title and cover from the search), then fill in its songs.
         if (placeholder != null) { skip.clear(); folderName = safeFolder(placeholder.title); view = placeholder; viewLoading = true }
@@ -354,6 +355,7 @@ object YtImport {
                         // If you went back while it loaded, keep it ready but don't jump back into it.
                         val stillWanted = placeholder == null || view?.url == placeholder.url
                         if (stillWanted) showCollection(c, isList = arr != null)
+                        if (auto && stillWanted) enqueue(ctx)
                     }
                 }
             } finally {
@@ -600,7 +602,8 @@ object YtImport {
                 }
                 added?.let { u -> ui { savedAt[e.id] = u } }
                 ui { if (result == null) state.remove(e.id) else state[e.id] = result }
-                if (result == ItemState.Done && ++sinceScan >= 5) {
+                // Each finished song shows up in the library straight away.
+                if (result == ItemState.Done && ++sinceScan >= 1) {
                     sinceScan = 0
                     withContext(Dispatchers.Main) { Library.scan(app, force = true) }
                 }

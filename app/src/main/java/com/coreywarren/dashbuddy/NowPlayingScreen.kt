@@ -1,5 +1,9 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.ui.layout.onSizeChanged
+
+import androidx.compose.ui.layout.boundsInRoot
+
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.ui.draw.shadow
@@ -682,8 +686,9 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
     var flashSide by remember { mutableIntStateOf(0) }
     var flashSecs by remember { mutableIntStateOf(0) }
     var flashKey by remember { mutableIntStateOf(0) }
+    // The flash itself is drawn over the whole screen (SkipFlashLayer); this hands it the tap.
     LaunchedEffect(flashKey) {
-        if (flashKey > 0) { delay(750); flashSide = 0 }
+        if (flashKey > 0) { SkipFlash.side = flashSide; SkipFlash.secs = flashSecs; SkipFlash.key++ }
     }
     val step = (Hub.SKIP_MS / 1000).toInt()
     val shape = RoundedCornerShape(Hub.bigRadius().dp)
@@ -693,6 +698,7 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
             .then(
                 if (GlassSettings["artShadow"] > 0) Modifier.shadow(GlassSettings["artShadow"].dp, shape, clip = false) else Modifier
             )
+            .onGloballyPositioned { SkipFlash.cover = it.boundsInRoot() }
             .clip(shape)
             .background(Pal.Card)
             .then(artOutline(shape))
@@ -718,26 +724,81 @@ private fun Artwork(art: ImageBitmap?, onAdd: () -> Unit, onSkip: (Int) -> Unit,
         } else {
             AddArtBox(onAdd)
         }
-        if (flashSide != 0) {
-            val left = flashSide < 0
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.5f)
-                    .align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
-                    .clip(
-                        if (left) RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-                        else RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-                    )
-                    .background(Color(0x6115171A)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.clip(RoundedCornerShape(50)).background(Pal.Ink).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Cond((if (left) "−" else "+") + "$flashSecs s", 26.sp, color = Pal.White)
-                }
+    }
+}
+
+/** The last skip tap on the cover, for the flash drawn over the whole screen. */
+object SkipFlash {
+    var side by androidx.compose.runtime.mutableIntStateOf(0)
+    var secs by androidx.compose.runtime.mutableIntStateOf(0)
+    var key by androidx.compose.runtime.mutableIntStateOf(0)
+    var cover = androidx.compose.ui.geometry.Rect.Zero
+}
+
+/**
+ * The skip flash, YouTube style: a curved wedge reaching from the screen edge on the tapped side
+ * to a little short of the cover's middle, strongest at its curved tip and fading out well before
+ * the edge, a little taller than the cover. Shows the seconds skipped.
+ */
+@Composable
+fun SkipFlashLayer() {
+    val side = SkipFlash.side
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(SkipFlash.key) {
+        if (SkipFlash.key == 0) return@LaunchedEffect
+        a.snapTo(0f)
+        a.animateTo(1f, androidx.compose.animation.core.tween(90))
+        delay(420)
+        a.animateTo(0f, androidx.compose.animation.core.tween(300))
+        SkipFlash.side = 0
+    }
+    if (side == 0) return
+    val r = SkipFlash.cover
+    if (r.width <= 0f) return
+    val left = side < 0
+    val col = if (NowGlass.lum < 0.5f) Color.White else Color.Black
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val top = r.top - r.height * 0.1f
+        val bot = r.bottom + r.height * 0.1f
+        val tip = w * 0.40f          // how far in the wedge reaches
+        val rx = w * 0.35f           // the curve of its tip
+        val base = tip - rx
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (left) {
+                moveTo(0f, top); lineTo(base, top)
+                arcTo(androidx.compose.ui.geometry.Rect(base - rx, top, base + rx, bot), -90f, 180f, false)
+                lineTo(0f, bot); close()
+            } else {
+                moveTo(w, top); lineTo(w - base, top)
+                arcTo(androidx.compose.ui.geometry.Rect(w - base - rx, top, w - base + rx, bot), -90f, -180f, false)
+                lineTo(w, bot); close()
             }
         }
+        val strong = col.copy(alpha = (if (col == Color.White) 0.5f else 0.32f) * a.value)
+        // Fades out sooner: gone by about 60% of the way to the edge.
+        val brush = if (left) androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to Color.Transparent, 0.4f to Color.Transparent, 0.75f to strong.copy(alpha = strong.alpha * 0.6f), 1f to strong,
+            startX = 0f, endX = tip,
+        ) else androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to strong, 0.25f to strong.copy(alpha = strong.alpha * 0.6f), 0.6f to Color.Transparent, 1f to Color.Transparent,
+            startX = w - tip, endX = w,
+        )
+        drawPath(path, brush)
     }
+    // The seconds skipped, in the strong part of the wedge.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val sz = remember { intArrayOf(0, 0) }
+    Box(
+        Modifier
+            .onSizeChanged { sz[0] = it.width; sz[1] = it.height }
+            .offset {
+                val cx = if (left) r.left + r.width * 0.2f else r.right - r.width * 0.2f
+                androidx.compose.ui.unit.IntOffset((cx - sz[0] / 2f).toInt(), (r.center.y - sz[1] / 2f).toInt())
+            }
+            .graphicsLayer { alpha = a.value }
+            .clip(RoundedCornerShape(50)).background(Pal.Ink).padding(horizontal = 16.dp, vertical = 6.dp)
+    ) { Cond((if (left) "−" else "+") + "${SkipFlash.secs} s", 26.sp, color = Pal.White) }
 }
 
 @Composable

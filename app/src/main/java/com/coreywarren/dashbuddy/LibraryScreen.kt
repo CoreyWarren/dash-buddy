@@ -91,17 +91,23 @@ fun LibraryScreen(c: MediaController?, onOpenNow: () -> Unit) {
     }
 
     var section by LibNav::section
-    var sort by rememberSaveable { mutableStateOf("az") }
-    var sortAlbums by rememberSaveable { mutableStateOf("az") }
-    var sortArtists by rememberSaveable { mutableStateOf("az") }
+    // Sort choices (and their direction, below) are kept between app launches.
+    val sortPrefs = remember { ctx.getSharedPreferences("dash", android.content.Context.MODE_PRIVATE) }
+    var sort by rememberSaveable { mutableStateOf(sortPrefs.getString("sort_songs", "az") ?: "az") }
+    var sortAlbums by rememberSaveable { mutableStateOf(sortPrefs.getString("sort_albums", "az") ?: "az") }
+    var sortArtists by rememberSaveable { mutableStateOf(sortPrefs.getString("sort_artists", "az") ?: "az") }
     var tidyOpen by rememberSaveable { mutableStateOf(false) }
     // Tidy up only shows when picked from the ⋯ menu (or while its filter is on).
     var tidyShown by rememberSaveable { mutableStateOf(false) }
     var libMenu by remember { mutableStateOf(false) }
     // Tapping the chosen sort again flips it (Most played ↔ Least played, and so on).
-    var sortRev by rememberSaveable { mutableStateOf(false) }
-    var sortAlbumsRev by rememberSaveable { mutableStateOf(false) }
-    var sortArtistsRev by rememberSaveable { mutableStateOf(false) }
+    var sortRev by rememberSaveable { mutableStateOf(sortPrefs.getBoolean("sort_songs_rev", false)) }
+    var sortAlbumsRev by rememberSaveable { mutableStateOf(sortPrefs.getBoolean("sort_albums_rev", false)) }
+    var sortArtistsRev by rememberSaveable { mutableStateOf(sortPrefs.getBoolean("sort_artists_rev", false)) }
+    LaunchedEffect(sort, sortAlbums, sortArtists, sortRev, sortAlbumsRev, sortArtistsRev) {
+        sortPrefs.edit().putString("sort_songs", sort).putString("sort_albums", sortAlbums).putString("sort_artists", sortArtists)
+            .putBoolean("sort_songs_rev", sortRev).putBoolean("sort_albums_rev", sortAlbumsRev).putBoolean("sort_artists_rev", sortArtistsRev).apply()
+    }
     var lastFix by remember { mutableStateOf<LastFix?>(null) }
     var needsOnly by rememberSaveable { mutableStateOf(false) }
     // The details editor opens over the whole app (see App), so it works from any screen.

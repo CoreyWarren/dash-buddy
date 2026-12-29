@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -250,9 +252,17 @@ fun GetMusicScreen(c: androidx.media3.session.MediaController?) {
                     }
                     Spacer(Modifier.height(10.dp))
                     val waiting = view.entries.count { YtImport.skip[it.id] != true && YtImport.state[it.id].let { s -> s == null || s == ItemState.Failed } }
-                    if (!YtImport.viewLoading) DButton({ download() }, Modifier.fillMaxWidth(), bg = Pal.Red, fg = Pal.White, border = Pal.Red, minHeight = 60.dp) {
-                        Ic(Icons.Filled.Download, 26.dp)
-                        Cond(if (waiting == 0) "All added" else "Download $waiting songs", 22.sp)
+                    val busy = view.entries.count { YtImport.state[it.id] == ItemState.Queued || YtImport.state[it.id] == ItemState.Downloading }
+                    if (!YtImport.viewLoading) when {
+                        waiting > 0 -> DButton({ download() }, Modifier.fillMaxWidth(), bg = Pal.Amber, fg = Pal.Ink, border = Pal.Amber, minHeight = 64.dp) {
+                            Ic(Icons.Filled.Download, 28.dp); Cond("Not downloaded yet · Download $waiting", 22.sp)
+                        }
+                        busy > 0 -> DButton({}, Modifier.fillMaxWidth(), bg = Pal.BlueTint, fg = Pal.BlueInk, border = Pal.Blue, minHeight = 64.dp) {
+                            CircularProgressIndicator(Modifier.size(24.dp), color = Pal.BlueInk, strokeWidth = 3.dp); Cond("Downloading · $busy left", 22.sp)
+                        }
+                        else -> DButton({}, Modifier.fillMaxWidth(), bg = Pal.GreenTint, fg = Pal.GreenInk, border = Pal.Green, minHeight = 64.dp) {
+                            Ic(Icons.Filled.CheckCircle, 28.dp); Cond("All in your library", 22.sp)
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -262,22 +272,47 @@ fun GetMusicScreen(c: androidx.media3.session.MediaController?) {
                 item {
                     // One row, so it stays visible above the keyboard: Paste (or Clear) on the left,
                     // the link field with Open (magnifier) inside it on the right.
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // A 3-line box between two big buttons: Paste (Clear once there's text) and Open.
+                    // A pasted link starts downloading straight away.
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = 4.dp)) {
                         val hasText = YtImport.url.isNotEmpty()
                         DButton({
                             if (hasText) YtImport.url = ""
-                            else clipboard.getText()?.text?.let { t -> YtImport.url = YtImport.extractUrl(t) ?: t.trim() }
-                        }, Modifier.width(60.dp), minHeight = 56.dp, desc = if (hasText) "Clear" else "Paste") {
-                            Ic(if (hasText) Icons.Filled.Close else Icons.Filled.ContentPaste, 26.dp)
+                            else clipboard.getText()?.text?.let { t ->
+                                val link = YtImport.extractUrl(t) ?: t.trim()
+                                YtImport.url = link
+                                if (link.startsWith("http")) YtImport.openLink(ctx, link, auto = true)
+                            }
+                        }, Modifier.width(72.dp).fillMaxHeight(), minHeight = 96.dp, desc = if (hasText) "Clear" else "Paste and download") {
+                            Ic(if (hasText) Icons.Filled.Close else Icons.Filled.ContentPaste, 34.dp)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            TextBox(YtImport.url, { YtImport.url = it }, "Playlist, album or song link", onGo = { YtImport.openLink(ctx) }, endPad = 48.dp)
-                            Box(
-                                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).clickable { YtImport.openLink(ctx) }
-                                    .semantics { contentDescription = "Open the link" },
-                                contentAlignment = Alignment.Center,
-                            ) { androidx.compose.material3.Icon(Icons.Filled.Search, null, Modifier.size(26.dp), tint = Pal.Ink) }
+                        Box(Modifier.weight(1f)) {
+                            androidx.compose.foundation.text.BasicTextField(
+                                YtImport.url,
+                                { t ->
+                                    // Pasting with the keyboard (a whole link arriving at once) starts it too.
+                                    val was = YtImport.url
+                                    YtImport.url = t
+                                    if (t.length - was.length > 12) YtImport.extractUrl(t)?.let { YtImport.openLink(ctx, it, auto = true) }
+                                },
+                                minLines = 3, maxLines = 3,
+                                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Barlow, fontSize = 16.sp, color = Pal.Ink, lineHeight = 21.sp),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { YtImport.openLink(ctx, auto = true) }),
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Pal.White)
+                                    .border(2.dp, Pal.Border, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (YtImport.url.isEmpty()) Body("Paste a song, album or playlist link here:\nmusic.youtube.com/…\nyoutube.com/… or youtu.be/…", 16.sp, color = Pal.Faint, maxLines = 3)
+                                        inner()
+                                    }
+                                },
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        DButton({ YtImport.openLink(ctx, auto = true) }, Modifier.width(72.dp).fillMaxHeight(), minHeight = 96.dp, desc = "Open and download the link") {
+                            Ic(Icons.Filled.Search, 34.dp)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -324,8 +359,8 @@ private fun Downloads() {
     if (active.isNotEmpty()) {
         val total = YtImport.activeTotal
         val finished = YtImport.finished
-        Panel(Pal.Red) {
-            Cond("Downloading · $finished of $total", 21.sp, color = Pal.Ink)
+        Panel(Pal.Blue) {
+            Cond("Downloading · $finished of $total", 21.sp, color = Pal.BlueInk)
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = {
@@ -334,10 +369,11 @@ private fun Downloads() {
                         .sumOf { (YtImport.progress[it] ?: 0f).toDouble() }.toFloat()) / total
                 },
                 modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                color = Pal.Red, trackColor = Pal.Line,
+                color = Pal.Blue, trackColor = Pal.Line,
             )
+            // Each song downloading now, with its own big bar and percentage, readable at a distance.
             YtImport.state.filter { it.value == ItemState.Downloading }.keys.forEach { id ->
-                Body("↓ ${YtImport.titles[id].orEmpty()}", 14.sp, Modifier.padding(top = 6.dp), color = Pal.Ink, maxLines = 1)
+                BigProgress(YtImport.titles[id].orEmpty(), YtImport.progress[id] ?: 0f)
             }
             Spacer(Modifier.height(10.dp))
             active.forEach { j -> JobRow(j, faded = false) }
@@ -372,12 +408,12 @@ private fun JobRow(j: YtJob, faded: Boolean) {
         },
     )
     StripeRow(
-        if (faded) (if (failed > 0) Pal.Red else Pal.Line) else Pal.Red,
+        if (faded) (if (failed > 0) Pal.Red else Pal.Green) else Pal.Blue,
         j.collection.title.ifBlank { j.folder },
         (if (faded) "$added added" + (if (failed > 0) " · $failed failed" else "") else "$d of ${j.ids.size}") + " · ${j.folder}",
         onClick = { open() },
         onLongClick = { menu = true },
-        tint = if (faded) Pal.Card else Pal.White,
+        tint = if (faded) Pal.Card else Pal.BlueTint,
         leading = { if (j.collection.cover.isNotBlank()) NetThumb(j.collection.cover, 48.dp) },
         trailing = { if (!faded) IconBtn(Icons.Filled.Close, "Cancel ${j.collection.title}") { YtImport.cancelJob(j) } },
     )
@@ -427,19 +463,22 @@ private fun EntryRow(e: YtEntry, c: YtCollection, player: androidx.media3.sessio
         },
     )
     val sub = when (st) {
-        ItemState.Queued -> "Waiting"
-        ItemState.Downloading -> "Downloading ${((YtImport.progress[e.id] ?: 0f) * 100).toInt()}%"
+        ItemState.Queued -> "Waiting to download"
+        ItemState.Downloading -> "Downloading"
         ItemState.Done -> "In your library"
         ItemState.Had -> "Already downloaded"
         ItemState.Failed -> "Failed · tap Download to retry"
-        null -> listOfNotNull(e.artist.ifBlank { null }, if (e.durationSec > 0) fmt(e.durationSec * 1000L) else null).joinToString(" · ")
+        null -> (if (on) "Not downloaded yet · " else "") +
+            listOfNotNull(e.artist.ifBlank { null }, if (e.durationSec > 0) fmt(e.durationSec * 1000L) else null).joinToString(" · ")
     }
+    // Each state has its own colour: amber = not downloaded, blue = downloading, green = done, red = failed.
+    Column {
     StripeRow(
         when (st) {
             ItemState.Done, ItemState.Had -> Pal.Green
             ItemState.Failed -> Pal.Red
-            ItemState.Downloading, ItemState.Queued -> Pal.Amber
-            null -> if (on) Pal.Green else Pal.Border
+            ItemState.Downloading, ItemState.Queued -> Pal.Blue
+            null -> if (on) Pal.Amber else Pal.Border
         },
         e.title, sub,
         onClick = {
@@ -453,9 +492,9 @@ private fun EntryRow(e: YtEntry, c: YtCollection, player: androidx.media3.sessio
             val (icon, tint) = when (st) {
                 ItemState.Done, ItemState.Had -> Icons.Filled.CheckCircle to Pal.Green
                 ItemState.Failed -> Icons.Filled.ErrorOutline to Pal.Red
-                ItemState.Queued -> Icons.Filled.Schedule to Pal.Amber
-                ItemState.Downloading -> Icons.Filled.Download to Pal.Amber
-                null -> (if (on) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank) to (if (on) Pal.Green else Pal.Dim)
+                ItemState.Queued -> Icons.Filled.Schedule to Pal.Blue
+                ItemState.Downloading -> Icons.Filled.Download to Pal.Blue
+                null -> (if (on) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank) to (if (on) Pal.Amber else Pal.Dim)
             }
             Icon(icon, null, Modifier.size(28.dp), tint = tint)
         },
@@ -464,6 +503,24 @@ private fun EntryRow(e: YtEntry, c: YtCollection, player: androidx.media3.sessio
             { IconBtn(Icons.Filled.Close, "Cancel ${e.title}") { YtImport.cancel(e.id) } }
         } else null,
     )
+    if (st == ItemState.Downloading) Box(Modifier.padding(start = 6.dp, bottom = 10.dp)) { BigProgress(null, YtImport.progress[e.id] ?: 0f) }
+    }
+}
+
+/** A thick bar with a large percentage, easy to read from across the room. */
+@Composable
+private fun BigProgress(title: String?, p: Float) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (title != null) Body(title, 15.sp, Modifier.weight(1f), color = Pal.Ink, maxLines = 1) else Spacer(Modifier.weight(1f))
+            Cond("${(p * 100).toInt()}%", 26.sp, color = Pal.BlueInk)
+        }
+        LinearProgressIndicator(
+            progress = { p.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)),
+            color = Pal.Blue, trackColor = Pal.Line,
+        )
+    }
 }
 
 /** Long-press menu on a search result. */
