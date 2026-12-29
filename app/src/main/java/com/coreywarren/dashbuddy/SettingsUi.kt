@@ -645,7 +645,14 @@ private fun PresetList() {
     if (Presets.undo != null) DButton({ Presets.undoApply(ctx) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), bg = Pal.Ink, fg = Pal.White, border = Pal.Ink, minHeight = 48.dp) {
         Cond("Undo: go back to the look before ${Presets.active.ifBlank { "that" }}", 17.sp, maxLines = 1)
     }
-    DButton({ naming = "new" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), minHeight = 48.dp) { Cond("Save the current look", 18.sp) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DButton({ naming = "new" }, Modifier.weight(1f), minHeight = 48.dp) { Cond("Save the current look", 17.sp) }
+        DButton({
+            val name = clip.getText()?.text?.let { Presets.import(ctx, it) }
+            if (name != null) Popups.ok("Added $name") else Popups.bad("No look found in what you copied")
+        }, Modifier.weight(1f), minHeight = 48.dp) { Cond("Paste a look", 17.sp) }
+    }
     if (changed) DButton({ Presets.byName(Presets.active)?.let { Presets.apply(ctx, it) } }, Modifier.fillMaxWidth().padding(bottom = 8.dp), minHeight = 48.dp) {
         Cond("Revert to ${Presets.active} as saved", 18.sp, maxLines = 1)
     }
@@ -667,6 +674,9 @@ private fun PresetList() {
                 add(MenuItem("Rename") { naming = p.name })
             }
             add(MenuItem("Duplicate") { Presets.duplicate(ctx, p) })
+            add(MenuItem("Copy as text (to send or keep)") {
+                clip.setText(androidx.compose.ui.text.AnnotatedString(Presets.export(p))); Popups.ok("Copied ${p.name}")
+            })
             if (!p.builtIn) add(MenuItem("Delete", color = Pal.Red) { Presets.delete(ctx, p) })
         })
     }
