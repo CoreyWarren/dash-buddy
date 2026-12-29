@@ -61,6 +61,7 @@ fun FancyText(text: String, group: String, style: TextStyle, defaultColor: Color
     val theme = LocalSongTheme.current
     val density = LocalDensity.current
     val col = pickColour(v("col"), v("hue"), theme) ?: defaultColor
+    val inv = invertStrength(group)
     val lineW = v("line") * 0.5f
     // Default outline: opposite of the letters. With inverted letters, that's the background's own side.
     val lineCol = (pickColour(v("lineCol"), v("lineHue"), theme)
@@ -71,7 +72,6 @@ fun FancyText(text: String, group: String, style: TextStyle, defaultColor: Color
     val glow = v("glow")
     val glowCol = (pickColour(v("glowCol"), v("glowHue"), theme) ?: col).copy(alpha = v("glowA") / 100f)
     val glass = v("glass") / 100f
-    val inv = invertStrength(group)
 
     val base = style.copy(color = col)
     @Composable
