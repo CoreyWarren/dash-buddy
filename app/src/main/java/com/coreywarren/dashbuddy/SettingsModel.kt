@@ -123,8 +123,8 @@ object SettingsRegistry {
             put(ChoiceDef(key, label, explain, part, page, false, visible, group, options,
                 { GlassSettings.base(key) }, { GlassSettings.set(key, it) }))
         }
-        fun gToggle(key: String, label: String, explain: String, part: Part?, visible: () -> Boolean = always, page: String = "look") {
-            put(ToggleDef(key, label, explain, part, page, false, visible, null,
+        fun gToggle(key: String, label: String, explain: String, part: Part?, visible: () -> Boolean = always, page: String = "look", group: String? = null) {
+            put(ToggleDef(key, label, explain, part, page, false, visible, group,
                 { GlassSettings.base(key) == 1 }, { GlassSettings.set(key, if (it) 1 else 0) }))
         }
         fun colour(key: String, hueKey: String, label: String, explain: String, options: List<Int>, part: Part?,
@@ -157,6 +157,19 @@ object SettingsRegistry {
             Part.Overall, { Hub.themeLoudBoost }, { Hub.themeLoudBoost = it }, visible = cover)
         hubChoice("pulseMode", "What the pulse follows", "The beat (steady hits) or loudness (follows the volume).", listOf("The beat", "Loudness"),
             Part.Overall, { Hub.pulseMode }, { Hub.pulseMode = it }, visible = { Hub.coverTheme && Hub.themeLoudBoost > 0 })
+
+        sub("Invert colours", "title")
+        gToggle("inv_on", "Invert", "Parts take the colour opposite to what's right behind them: the other hue, and much lighter or darker. Contrast is guaranteed.", Part.Overall, visible = glassOnly)
+        g("inv_str", "Invert strength", "100 = fully the opposite colour. Lower blends with each part's own colour, softer.", "%", Part.Overall, visible = glassOnly)
+        g("inv_gap", "Brightness gap", "How much lighter or darker than the background. 50 = a light background gets colours 50 points darker.", "", Part.Overall, visible = glassOnly)
+        g("inv_smooth", "Invert smoothness", "Higher follows the background more loosely, in broad soft gradients.", "dp", Part.Overall, visible = glassOnly)
+        sub("Invert, part by part", "title")
+        for ((p, name) in INVERT_PARTS) {
+            gChoice("inv_p_$p", name, "Use the global Invert setting, never invert this part, or give it its own strength.",
+                listOf("Global", "Off", "Own strength"), Part.Overall, visible = glassOnly)
+            g("inv_s_$p", "$name: strength", "This part's own invert strength.", "%", Part.Overall,
+                visible = { glassOnly() && GlassSettings.base("inv_p_$p") == 2 })
+        }
 
         // 2. Background
         sub("Main")
@@ -212,6 +225,9 @@ object SettingsRegistry {
                 defaultName = "Letters", visible = hasGlow, group = grp)
             g(pre + "glowA", "Glow strength", "How bright the glow is.", "%", Part.Text, visible = hasGlow, group = grp)
             gChoice(pre + "glowFront", "Glow position", "Behind the letters, or over them for a hazy look.", listOf("Behind", "In front"), Part.Text, visible = hasGlow, group = grp)
+            g(pre + "glowFeather", "Glow feathering", "0 = a solid band around the letters, 100 = fades out all the way.", "%", Part.Text, visible = hasGlow, group = grp)
+            gToggle(pre + "glowAfter", "Start the glow after the outline", "The glow begins where the outline ends, so they stack cleanly.", Part.Text,
+                visible = { hasGlow() && hasLine() }, group = grp)
         }
 
         // 5. Timeline
@@ -225,6 +241,7 @@ object SettingsRegistry {
             Part.Timeline, { Hub.seekStrength }, { Hub.seekStrength = it }, visible = { Hub.coverTheme && Hub.themeSeek })
         g("seekRestAlpha", "Unplayed strength", "How strongly the unplayed colour shows.", "%", Part.Timeline, visible = { GlassSettings.base("seekRest") != 0 })
         g("seekGlow", "Glow", "A soft glow around the played part.", "%", Part.Timeline)
+        g("seekGlowFeather", "Glow feathering", "0 = a solid band, 100 = fades out all the way.", "%", Part.Timeline, visible = { GlassSettings.base("seekGlow") > 0 })
         g("seekShine", "Shine", "The gleam along the top of the played part.", "%", Part.Timeline, visible = glassOnly)
         g("seekBeat", "Swell with the beat", "The timeline thickens a little on each beat.", "%", Part.Timeline)
         sub("Playhead")
@@ -273,6 +290,7 @@ object SettingsRegistry {
             listOf("Filled", "Glow", "Light only"), Part.Buttons)
         colour("onColor", "onHue", "Colour when on", "The colour of an active Shuffle or Repeat.", listOf(0) + solid, Part.Buttons, defaultName = "Green")
         g("offDim", "Fade when off", "How faded Shuffle and Repeat look while off.", "%", Part.Buttons)
+        g("onGlowFeather", "Glow feathering", "With the Glow look: 0 = a solid band, 100 = fades out all the way.", "%", Part.Buttons, visible = { GlassSettings.base("onStyle") == 1 })
 
         // 7. Bottom bars and phone icons
         sub("Phone icons", "top")

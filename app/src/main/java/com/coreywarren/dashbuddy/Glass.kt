@@ -162,6 +162,14 @@ object GlassSettings {
         "seekShine" to intArrayOf(100, 0, 300, 5),
         "seekBeat" to intArrayOf(0, 0, 100, 1),
         "playMatch" to intArrayOf(0, 0, 1, 1),
+        // Invert (Settings → Look → Overall)
+        "inv_on" to intArrayOf(1, 0, 1, 1),
+        "inv_str" to intArrayOf(100, 0, 100, 1),
+        "inv_gap" to intArrayOf(50, 10, 100, 1),
+        "inv_smooth" to intArrayOf(12, 0, 120, 1),
+        // Glow feathering: 0 = a solid band, 100 = fades all the way
+        "seekGlowFeather" to intArrayOf(70, 0, 100, 1),
+        "onGlowFeather" to intArrayOf(70, 0, 100, 1),
         // Pop-ups (Settings → Pop-ups)
         "pop_on" to intArrayOf(1, 0, 1, 1),
         "pop_words" to intArrayOf(1, 0, 1, 1),
@@ -188,7 +196,13 @@ object GlassSettings {
         "s_frost" to intArrayOf(16, 0, 200, 1),
         "s_shade" to intArrayOf(55, 0, 100, 1),
         "s_shine" to intArrayOf(100, 0, 300, 5),
-    ).apply { TextLook.allSpecs.forEach { (k, v) -> put(k, v) } }
+    ).apply {
+        TextLook.allSpecs.forEach { (k, v) -> put(k, v) }
+        INVERT_PARTS.forEach { (p, _) ->
+            put("inv_p_$p", intArrayOf(if (p == "timeline") 1 else 0, 0, 2, 1))
+            put("inv_s_$p", intArrayOf(100, 0, 100, 1))
+        }
+    }
     val values = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     /** Temporary values while the look editor shows a setting off (not saved). */
     val preview = androidx.compose.runtime.mutableStateMapOf<String, Int>()

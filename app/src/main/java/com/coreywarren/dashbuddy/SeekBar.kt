@@ -244,7 +244,8 @@ fun PrecisionSeekBar(
                 val gc = playedCol ?: main
                 for (i in 1..4) {
                     val e = i * 3.dp.toPx() * glow
-                    drawRoundRect(gc.copy(alpha = 0.16f * glow * (1f - i / 5f)), Offset(padPx - e, cy - r5 - e), Size(playedW + 2 * e, 2 * (r5 + e)), CornerRadius(r5 + e))
+                    val feather = GlassSettings["seekGlowFeather"] / 100f
+                    drawRoundRect(gc.copy(alpha = 0.16f * glow * (1f - feather * i / 5f)), Offset(padPx - e, cy - r5 - e), Size(playedW + 2 * e, 2 * (r5 + e)), CornerRadius(r5 + e))
                 }
             }
             when {

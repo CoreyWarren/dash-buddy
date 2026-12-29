@@ -122,7 +122,10 @@ fun DButton(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompositionLocalProvider(LocalContentColor provides paneInk) { content() }
+                CompositionLocalProvider(LocalContentColor provides paneInk) {
+                    // Symbols on see-through panes can take the opposite of what shows through.
+                    if (!isPlay || playMatch) InvertLayer(invertStrength("buttons"), glass.tint()) { content() } else content()
+                }
             }
         }
         return
@@ -175,7 +178,7 @@ fun IconBtn(v: ImageVector, desc: String, size: Dp = 28.dp, onClick: () -> Unit)
             .clickable(role = Role.Button, onClickLabel = desc, onClick = onClick)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
-    ) { Icon(v, null, Modifier.size(size), tint = onGlass(Pal.Ink)) }
+    ) { InvertLayer(invertStrength("header")) { Icon(v, null, Modifier.size(size), tint = onGlass(Pal.Ink)) } }
 }
 
 /** Screen title with the red rule underneath. */
@@ -191,7 +194,9 @@ fun ScreenHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (left != null) left() else Box(Modifier.width(10.dp))
-            Cond(title, 26.sp, Modifier.weight(1f).padding(start = 4.dp), color = onGlass(Pal.Ink))
+            Box(Modifier.weight(1f).padding(start = 4.dp)) {
+                InvertLayer(invertStrength("header")) { Cond(title, 26.sp, color = onGlass(Pal.Ink)) }
+            }
             if (right != null) Row(verticalAlignment = Alignment.CenterVertically) { right() }
         }
         if (LocalGlass.current == GlassMode.None) Box(Modifier.fillMaxWidth().height(4.dp).background(Pal.Red))

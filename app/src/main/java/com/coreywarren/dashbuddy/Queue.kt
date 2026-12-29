@@ -373,13 +373,16 @@ fun QueueSheet(c: MediaController?, s: PState, open: Boolean, onOpenChange: (Boo
                     if (nextTrack != null && !open) Thumb(nextTrack, 40.dp)
                     else Icon(Icons.Filled.QueueMusic, null, Modifier.size(24.dp), tint = onGlass(Pal.Ink))
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-                    Cond(if (open) "Queue" else "Up next", 19.sp, color = onGlass(Pal.Ink))
+                    val barInv = invertStrength("bars")
+                    val barShade = NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)
+                    InvertLayer(barInv, barShade) { Cond(if (open) "Queue" else "Up next", 19.sp, color = onGlass(Pal.Ink)) }
                     androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-                    Body(
-                        if (open) "$left to go" else next ?: "Nothing after this song",
-                        15.sp, Modifier.weight(1f), maxLines = 1, color = onGlass(Pal.Dim),
-                    )
-                    Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, Modifier.size(28.dp), tint = onGlass(Pal.Dim))
+                    Box(Modifier.weight(1f)) {
+                        InvertLayer(barInv, barShade) {
+                            Body(if (open) "$left to go" else next ?: "Nothing after this song", 15.sp, maxLines = 1, color = onGlass(Pal.Dim))
+                        }
+                    }
+                    InvertLayer(barInv, barShade) { Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, Modifier.size(28.dp), tint = onGlass(Pal.Dim)) }
                 }
               }
             }

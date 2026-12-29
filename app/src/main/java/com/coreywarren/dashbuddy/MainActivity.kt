@@ -558,7 +558,10 @@ private fun NavItem(icon: ImageVector, label: String, lit: Float, onGlass: Float
             .padding(top = 8.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, Modifier.size(26.dp + 2.dp * lit), tint = color)
-        Cond(label, 15.sp, color = color)
+        // On glass, the tab icons and names can take the opposite of the bar behind them.
+        val inv = if (onGlass > 0.5f) invertStrength("bars") else 0f
+        val shade = NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)
+        InvertLayer(inv, shade) { Icon(icon, null, Modifier.size(26.dp + 2.dp * lit), tint = color) }
+        InvertLayer(inv, shade) { Cond(label, 15.sp, color = color) }
     }
 }

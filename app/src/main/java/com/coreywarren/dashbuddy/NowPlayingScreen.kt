@@ -334,12 +334,14 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         }
 
         Spacer(Modifier.nowPart("timeline"))
+        InvertLayer(invertStrength("timeline")) {
         PrecisionSeekBar(
             modifier = pull.exclude(),
             position = pos, duration = dur, a = Hub.a, b = Hub.b, rangeEnd = rangeEnd, vibrate = Hub.vibrate,
             onScrub = { c?.seekTo(it) },
             onRelease = { seek(it) },
         )
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             FancyText(fmt(pos, 2), "time", condStyle(26.sp), onGlass(Pal.Ink))
             Spacer(Modifier.weight(1f))
@@ -867,7 +869,8 @@ private fun SmallToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, l
             val r = GlassRadius.toPx()
             for (i in 1..5) {
                 val e = i * 2.5f * density
-                drawRoundRect(col.copy(alpha = 0.18f * (1f - i / 6f)), Offset(-e, -e), androidx.compose.ui.geometry.Size(size.width + 2 * e, size.height + 2 * e),
+                val feather = GlassSettings["onGlowFeather"] / 100f
+                drawRoundRect(col.copy(alpha = 0.18f * (1f - feather * i / 6f)), Offset(-e, -e), androidx.compose.ui.geometry.Size(size.width + 2 * e, size.height + 2 * e),
                     androidx.compose.ui.geometry.CornerRadius(r + e))
             }
         } else Modifier)
