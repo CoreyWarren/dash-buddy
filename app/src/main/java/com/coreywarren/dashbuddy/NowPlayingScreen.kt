@@ -283,7 +283,7 @@ private fun NowPlayingContent(c: MediaController?, s: PState, onBack: () -> Unit
         var showAlbumMenu by remember { mutableStateOf(false) }
         val cur = Library.tracks.firstOrNull { it.uri == s.mediaId }
         // Long titles and names scroll sideways, like a car radio.
-        val condStyle = { size: androidx.compose.ui.unit.TextUnit -> androidx.compose.ui.text.TextStyle(fontFamily = BarlowCond, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = size, lineHeight = size * 1.1f) }
+        val condStyle = { size: androidx.compose.ui.unit.TextUnit -> androidx.compose.ui.text.TextStyle(fontFamily = BarlowCond, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = size * HEADING_SCALE, lineHeight = size * HEADING_SCALE * 1.25f) }
         val bodyStyle = androidx.compose.ui.text.TextStyle(fontFamily = Barlow, fontSize = 17.sp)
         Spacer(Modifier.nowPart("title"))
         FancyText(

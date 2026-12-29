@@ -46,11 +46,21 @@ object Pal {
     val White = Color.White
 }
 
+/*
+ * The app's font is Zen Kaku Gothic New: even widths, and Latin and Japanese drawn as one design.
+ * (The names Barlow and BarlowCond are kept so the rest of the app needn't change.)
+ * Korean and other scripts it lacks fall back to the phone's own font.
+ */
 val Barlow = FontFamily(
-    Font(R.font.barlow_regular, FontWeight.Normal),
-    Font(R.font.barlow_semibold, FontWeight.SemiBold),
+    Font(R.font.zen_kaku_regular, FontWeight.Normal),
+    Font(R.font.zen_kaku_medium, FontWeight.Medium),
+    Font(R.font.zen_kaku_medium, FontWeight.SemiBold),
+    Font(R.font.zen_kaku_bold, FontWeight.Bold),
 )
-val BarlowCond = FontFamily(Font(R.font.barlow_condensed_bold, FontWeight.Bold))
+val BarlowCond = FontFamily(Font(R.font.zen_kaku_bold, FontWeight.Bold))
+
+/** Zen Kaku is wider than the old narrow headline font, so headings are drawn a little smaller to keep their room. */
+const val HEADING_SCALE = 0.86f
 
 @Composable
 fun DashTheme(content: @Composable () -> Unit) {
@@ -79,7 +89,7 @@ fun Cond(
     Text(
         text, modifier,
         color = color, fontFamily = BarlowCond, fontWeight = FontWeight.Bold,
-        fontSize = size, lineHeight = size * 1.1f, maxLines = maxLines,
+        fontSize = size * HEADING_SCALE, lineHeight = size * HEADING_SCALE * 1.25f, maxLines = maxLines,
         overflow = TextOverflow.Ellipsis, textAlign = align,
     )
 }

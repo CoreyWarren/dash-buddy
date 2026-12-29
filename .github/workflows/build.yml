@@ -34,6 +34,11 @@ jobs:
           curl -fsSL -o app/src/main/res/font/barlow_regular.ttf          "$base/barlow/Barlow-Regular.ttf"
           curl -fsSL -o app/src/main/res/font/barlow_semibold.ttf         "$base/barlow/Barlow-SemiBold.ttf"
           curl -fsSL -o app/src/main/res/font/barlow_condensed_bold.ttf   "$base/barlowcondensed/BarlowCondensed-Bold.ttf"
+          # The app's font: Zen Kaku Gothic New (Latin and Japanese in one even design).
+          curl -fsSL -o app/src/main/res/font/zen_kaku_regular.ttf "$base/zenkakugothicnew/ZenKakuGothicNew-Regular.ttf"
+          curl -fsSL -o app/src/main/res/font/zen_kaku_medium.ttf  "$base/zenkakugothicnew/ZenKakuGothicNew-Medium.ttf"
+          curl -fsSL -o app/src/main/res/font/zen_kaku_bold.ttf    "$base/zenkakugothicnew/ZenKakuGothicNew-Bold.ttf"
+          ls -la app/src/main/res/font
 
       # YouTube needs yt-dlp to have a JavaScript engine. Build QuickJS for the phone (64-bit ARM)
       # and ship it as a native file. If this step fails, the app still builds without it.
