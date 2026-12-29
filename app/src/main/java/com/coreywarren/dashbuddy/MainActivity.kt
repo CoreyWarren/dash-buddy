@@ -1,5 +1,7 @@
 package com.coreywarren.dashbuddy
 
+import androidx.compose.material.icons.filled.Home
+
 import androidx.compose.ui.draw.clipToBounds
 
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -307,7 +309,9 @@ enum class Tab { Library, Now, Get }
 @Composable
 fun App(c: MediaController?) {
     val s = rememberPState(c)
-    var tab by rememberSaveable { mutableStateOf(Tab.Library) }
+    // A fresh start opens on Home; while the app is still running (music playing), the last tab you used.
+    var tab by rememberSaveable { mutableStateOf(HomeNav.lastTab) }
+    LaunchedEffect(tab) { HomeNav.lastTab = tab }
     /** The last tab that wasn't Now Playing: where swiping Now Playing down goes back to. */
     var prevTab by rememberSaveable { mutableStateOf(Tab.Library) }
     LaunchedEffect(tab) { if (tab != Tab.Now) prevTab = tab }
@@ -387,9 +391,11 @@ fun App(c: MediaController?) {
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides (if (visible) owner!! else deaf),
                                 ) {
-                                    holder.SaveableStateProvider(t.name) {
+                                    // Home and Library each keep their own place.
+                                    holder.SaveableStateProvider(if (t == Tab.Library) "Library-" + HomeNav.mode else t.name) {
                                         when (t) {
-                                            Tab.Library -> LibraryScreen(c, onOpenNow = { tab = Tab.Now })
+                                            Tab.Library -> if (HomeNav.mode == "home") HomeScreen(c)
+                                                else LibraryScreen(c, onOpenNow = { tab = Tab.Now })
                                             else -> GetMusicScreen(c)
                                         }
                                     }
@@ -413,7 +419,8 @@ fun App(c: MediaController?) {
         if (!(landscape && tab == Tab.Now)) BottomNav(tab, prevTab, glassNow) { t ->
             if (t == tab) when (t) {
                 // Tapping the tab you're on takes you to its top.
-                Tab.Library -> LibNav.topTick++
+                // Tapping Home/Library again flips between them.
+                Tab.Library -> HomeNav.flip()
                 Tab.Now -> LibNav.nowTopTick++
                 Tab.Get -> YtImport.view = null
             } else tab = t
@@ -433,7 +440,7 @@ fun App(c: MediaController?) {
     }
     // "Go to album", "Go to artist" and the like switch to the Library.
     LaunchedEffect(LibNav.go) {
-        if (LibNav.go) { tab = Tab.Library; LibNav.go = false }
+        if (LibNav.go) { HomeNav.mode = "library"; tab = Tab.Library; LibNav.go = false }
     }
     LaunchedEffect(LibNav.goNow) {
         if (LibNav.goNow) { tab = Tab.Now; LibNav.goNow = false }
@@ -531,7 +538,11 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
             .navigationBarsPadding(),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        NavItem(Icons.Filled.LibraryMusic, "Library", lit(Tab.Library), onGlass, Modifier.weight(1f)) { onSelect(Tab.Library) }
+        val home = HomeNav.mode == "home"
+        NavItem(
+            if (home) Icons.Filled.Home else Icons.Filled.LibraryMusic, if (home) "Home" else "Library", lit(Tab.Library), onGlass, Modifier.weight(1f),
+            alt = if (home) Icons.Filled.LibraryMusic else Icons.Filled.Home, altTopLeft = !home,
+        ) { onSelect(Tab.Library) }
         NavItem(Icons.Filled.PlayArrow, "Now playing", lit(Tab.Now), onGlass, Modifier.weight(1f)) { onSelect(Tab.Now) }
         val dl = YtImport.downloading
         NavItem(
@@ -545,7 +556,12 @@ fun BottomNav(tab: Tab, prevTab: Tab, glass: Boolean, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, lit: Float, onGlass: Float, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(
+    icon: ImageVector, label: String, lit: Float, onGlass: Float, modifier: Modifier,
+    /** For the Home/Library tab: the other one, drawn small with a slash (top-left on Library, bottom-right on Home). */
+    alt: ImageVector? = null, altTopLeft: Boolean = true,
+    onClick: () -> Unit,
+) {
     // The selected tab is in full black; the others are faded. No coloured bar, so it can't be mistaken for song progress.
     val dark = LocalGlass.current == GlassMode.Dark
     val plain = androidx.compose.ui.graphics.lerp(Pal.Faint, Pal.Ink, lit)
@@ -561,7 +577,20 @@ private fun NavItem(icon: ImageVector, label: String, lit: Float, onGlass: Float
         // On glass, the tab icons and names can take the opposite of the bar behind them.
         val inv = if (onGlass > 0.5f) invertStrength("bars") else 0f
         val shade = NowGlass.mode.tint().copy(alpha = GlassSettings["barTint"] / 100f)
-        InvertLayer(inv, shade) { Icon(icon, null, Modifier.size(26.dp + 2.dp * lit), tint = color) }
+        InvertLayer(inv, shade) {
+            if (alt == null) Icon(icon, null, Modifier.size(26.dp + 2.dp * lit), tint = color)
+            else Box(Modifier.size(width = 52.dp, height = 32.dp)) {
+                // Big icon for where you are, a slash, and the small one you'd flip to.
+                val main = 26.dp + 2.dp * lit
+                Icon(icon, null, Modifier.size(main).align(if (altTopLeft) Alignment.BottomEnd else Alignment.TopStart).padding(end = if (altTopLeft) 4.dp else 0.dp), tint = color)
+                Box(Modifier.align(if (altTopLeft) Alignment.TopStart else Alignment.BottomEnd).padding(horizontal = 2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (altTopLeft) { Icon(alt, null, Modifier.size(13.dp), tint = color.copy(alpha = 0.6f)); Cond("/", 13.sp, color = color.copy(alpha = 0.6f)) }
+                        else { Cond("/", 13.sp, color = color.copy(alpha = 0.6f)); Icon(alt, null, Modifier.size(13.dp), tint = color.copy(alpha = 0.6f)) }
+                    }
+                }
+            }
+        }
         InvertLayer(inv, shade) { Cond(label, 15.sp, color = color) }
     }
 }

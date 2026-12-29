@@ -211,7 +211,21 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
             Body("Nothing in the queue.", 16.sp, Modifier.padding(16.dp))
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize().nestedScroll(pullOpen).padding(horizontal = 16.dp)) {
+        // The song playing now stays in sight: pinned at the top while you look further ahead, and at
+        // the bottom while you look back through what's played. Tap the pin to jump back to it.
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val nowIndex = 2 + (if (showPlayed) historyRows.size else 0)
+        val pin by remember(nowIndex) {
+            androidx.compose.runtime.derivedStateOf {
+                val vis = listState.layoutInfo.visibleItemsInfo
+                val first = vis.firstOrNull()?.index ?: 0
+                val last = vis.lastOrNull()?.index ?: 0
+                when { first > nowIndex -> 1; last < nowIndex -> -1; else -> 0 }
+            }
+        }
+        val pinScope = androidx.compose.runtime.rememberCoroutineScope()
+        Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(pullOpen).padding(horizontal = 16.dp), state = listState) {
             item { Spacer(Modifier.height(10.dp)) }
             // Recently played: folded away above Now playing. Tap it, or pull down at the top of the list, to open.
             val history = historyRows
@@ -238,9 +252,9 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
             item {
                 SectionLabel("Now playing")
                 val m = cc.getMediaItemAt(cur).mediaMetadata
-                StripeRow(Pal.Red, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), onClick = {},
-                    onLongClick = { queueMenu = cc.getMediaItemAt(cur).mediaId to cur },
-                    leading = { byId[cc.getMediaItemAt(cur).mediaId]?.let { Thumb(it, 44.dp) } })
+                StripeRow(Pal.Blue, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), onClick = {},
+                    onLongClick = { queueMenu = cc.getMediaItemAt(cur).mediaId to cur }, tint = Pal.BlueTint,
+                    leading = { byId[cc.getMediaItemAt(cur).mediaId]?.let { Thumb(it, 52.dp) } })
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Up next · ${n - cur - 1}", Modifier.weight(1f))
                     if (n - cur - 1 > 0) DButton({ cc.removeMediaItems(cur + 1, n) }, minHeight = 40.dp) { Cond("Clear", 16.sp) }
@@ -300,6 +314,21 @@ fun QueueScreen(c: MediaController?, s: PState, onClose: () -> Unit, inSheet: Bo
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
+        }
+        if (pin != 0) {
+            val m = cc.getMediaItemAt(cur).mediaMetadata
+            Box(
+                Modifier.align(if (pin > 0) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
+                    .background(Pal.White).padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                StripeRow(
+                    Pal.Blue, (if (pin > 0) "▲ Now · " else "▼ Now · ") + m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
+                    onClick = { pinScope.launch { listState.animateScrollToItem(nowIndex - 1) } },
+                    tint = Pal.BlueTint,
+                    leading = { byId[cc.getMediaItemAt(cur).mediaId]?.let { Thumb(it, 44.dp) } },
+                )
+            }
+        }
         }
     }
 }
